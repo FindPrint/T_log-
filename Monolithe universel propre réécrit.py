@@ -1,0 +1,9354 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+# TLog Universel Propre 2.0.0 — réécriture des moteurs, 2026-12-28,
+# sur le mot de Zackary Drasse-Ménard : privé, rien publié.
+# Archive intacte nommée : TLog_Private_Next_Monolith.py
+# 3.13.0-private-gouvernance-section37, SHA-256 a17b6068c1626335
+# 87f92816f8f61c42cdc0a1a8ca2f563d466aa4e6e5b02b2f ; original
+# V3.2.4 intact f89401dc... Théorie C1-C8 embarquée verbatim.
+#
+# Architecture, autour des classes, qualification avant mesure :
+#   donnée -> qualification unique -> C1 confinement,
+#   C2 saturation-rugosité, C3 criticité-transition,
+#   C4 criticité-ralentissement, C5 dynamique-complexité,
+#   C6 chaos, C7 nulls simples, C8 IAAFT seul -> lecture
+#   ancres/rang, seuils axe/rotation/cascade/mono, cassure,
+#   aiguillage, hybride explicite seulement, gouvernance.
+# Chaque seuil sort avec sa zone d'instabilité multi-fenêtres,
+# jamais point seul ; le pas d'échantillonnage se déclare.
+#
+# Routes canoniques seulement, une porte par tâche :
+#   lecture    : --qualification | --ancres | --rang
+#   seuils     : --axe | --rotation | --cascade | --mono |
+#                --cassure | --aiguillage
+#   hybride    : --hybride --enable-hybride (explicite,
+#                non certifié, jamais diagnostic)
+#   gouvernance: --protocole | --verify | --capabilities |
+#                --selftest | --theory | --doctor
+# Aucune ancienne route n'est une commande ici ; correspondance
+# documentée dans --capabilities, exclues nommées, archive intacte.
+# Référence 4, T_log, régime et prédiction non démontrés,
+# écrit dans les sorties. Tests et calibrations hors fichier.
+# Source modulaire : modules_propre/ ; ce fichier est assemblé
+# par modules_propre/build_propre.py, ne pas éditer à la main.
+"""TLog Universel Propre — instrument agnostique C1-C8.
+
+Qualification avant mesure, familles à un vote, anti-bord strict,
+garde anti-artefact m, rang plutôt qu'alarme, abstention,
+zone d'instabilité et pas d'échantillonnage déclaré.
+Aucun résultat de campagne embarqué ; autotests logiciels seulement.
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import hashlib
+import json
+import math
+import os
+import pathlib
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
+
+import numpy as np
+from scipy import signal as sp_signal
+from scipy.spatial import cKDTree
+from scipy.spatial.distance import pdist
+
+VERSION = "2.0.0-universel-propre-reecrit"
+SCHEMA_ID = "tlog-universel-propre-v3"
+SCEAU_SHA256 = '69d819e631cc219cf82f7f485c507fa0b29686663d4a6c913d577bfd233f3627'
+MODULES_PRESENTS = [
+    "entete", "theorie", "numerique", "estimateurs", "nulls", "axe",
+    "familles_cassure", "qualification", "classes_ancres",
+    "cascade_mono", "rang", "anti_bord_grille", "aiguillage",
+    "hybride", "rotation", "zone_pas", "gouvernance", "routes",
+]
+
+# Théorie C1-C8 embarquée verbatim, SHA vérifié par --verify.
+THEORIE_C1_C8_SHA256 = "60717262c14c64d2602cfdd049115ec6e69c47792263891d4896682a55f03809"
+THEORIE_C1_C8 = 'CLASSE 1 : MÉTHODES DE CONFINEMENT\n\nObjectif : Mesurer si le système reste borné et revient, ou s\'il fuit.\n\n1. Ratio d\'étendue\n   - Description : Étendue de la deuxième moitié comparée à la première.\n   - Pourquoi c\'est une ancre de confinement : Borné et stable si le système est confiné, croissant s\'il fuit.\n\n2. Ratio d\'écart-type\n   - Description : Écart-type du dernier quart comparé au premier quart.\n   - Pourquoi c\'est une ancre de confinement : Mesure la croissance ou la saturation de l\'amplitude.\n\n3. Retour à la moyenne\n   - Description : Tendance du système à revenir vers son niveau de base.\n   - Pourquoi c\'est une ancre de confinement : Un système confiné revient, un système en fuite dérive.\n\nPhilosophie : Ces méthodes lisent le confinement directement. Le confinement n\'est pas la rugosité : un système confiné peut être rugueux ou lisse.\n\nCLASSE 2 : MÉTHODES DE SATURATION-RUGOSITÉ (d < 4)\n\nObjectif : Mesurer la rugosité du signal, la structure stable, le "sol" du système.\n\n1. Higuchi Fractal Dimension (HFD)\n   - Description : Mesure la rugosité du signal via la longueur de courbe à différentes échelles.\n   - Plage typique : 1.0 - 2.0\n   - Pourquoi c\'est une ancre de saturation-rugosité : Bornée par la topologie des séries temporelles.\n\n2. Katz Fractal Dimension\n   - Description : Ratio distance totale / extension maximale du signal.\n   - Plage typique : 1.0 - 2.0\n   - Pourquoi c\'est une ancre de saturation-rugosité : Simple, rapide, pour signaux stationnaires.\n\n3. Petrosian Fractal Dimension\n   - Description : Basée sur les changements de signe de la dérivée.\n   - Plage typique : 1.0 - 1.5\n   - Pourquoi c\'est une ancre de saturation-rugosité : Très rapide, pour détection en temps réel.\n\n4. Sevcik Fractal Dimension\n   - Description : Approximation de la dimension de Hausdorff pour courbes.\n   - Plage typique : 1.0 - 2.0\n   - Pourquoi c\'est une ancre de saturation-rugosité : Alternative simple à Higuchi.\n\n5. Box-Counting (Dimension de Minkowski)\n   - Description : Compte les boîtes nécessaires pour couvrir la courbe.\n   - Plage typique : 1.0 - 2.0\n   - Pourquoi c\'est une ancre de saturation-rugosité : Méthode classique, intuitive.\n\n6. DFA + Hurst (d = 2 - H)\n   - Description : Calcule l\'exposant de Hurst après détreding, puis déduit d.\n   - Plage typique : 1.0 - 2.0\n   - Pourquoi c\'est une ancre de saturation-rugosité : Robustesse aux tendances non-stationnaires.\n\n7. Entropie Permutée\n   - Description : Complexité basée sur l\'ordre des motifs.\n   - Plage typique : 0.0 - 1.0 (normalisé)\n   - Pourquoi c\'est une ancre de saturation-rugosité : Mesure l\'ordre/désordre séquentiel.\n\nPhilosophie : Ces méthodes donnent la dimension minimale et la rugosité. La rugosité n\'est pas le confinement, lu en C1.\n\nCLASSE 3 : MÉTHODES DE CRITICITÉ-TRANSITION (d ≈ 4)\n\nObjectif : Mesurer la dimension de transition, la complexité apparente des interactions actuelles.\n\n1. Dimension de Corrélation (D₂)\n   - Description : Mesure la densité de points dans l\'espace des phases.\n   - Pourquoi c\'est une ancre de criticité-transition : Capture la complexité dynamique immédiate.\n\n2. Algorithme de Grassberger-Procaccia\n   - Description : Implémentation pratique de D₂.\n   - Pourquoi c\'est une ancre de criticité-transition : Standard pour l\'analyse de chaos déterministe.\n\n3. Dimension d\'Information (D₁)\n   - Description : Basée sur l\'entropie de Shannon.\n   - Pourquoi c\'est une ancre de criticité-transition : Mesure la complexité informationnelle.\n\n4. Visibility Graph\n   - Description : Transforme la série en réseau et mesure sa dimension fractale.\n   - Pourquoi c\'est une ancre de criticité-transition : Capture les propriétés de transition.\n\n5. Two-Nearest Neighbors (TwoNN)\n   - Description : Estimation par plus proches voisins.\n   - Pourquoi c\'est une ancre de criticité-transition : Méthode statistique robuste pour dimension modérée.\n\n6. DANCo\n   - Description : Combine l\'estimateur MLE avec une correction du biais de courbure.\n   - Pourquoi c\'est une ancre de criticité-transition : Haute fidélité pour systèmes modérément complexes.\n\n7. Fisher Information Metric\n   - Description : Utilise la géométrie de l\'information.\n   - Pourquoi c\'est une ancre de criticité-transition : Sensible aux transitions de phase.\n\nPhilosophie : Ces méthodes lisent la géométrie au point de bascule. Le ralentissement critique se lit en C4.\nCLASSE 4 : MÉTHODES DE CRITICITÉ-RALENTISSEMENT\n\nObjectif : Mesurer le ralentissement critique, les corrélations qui croissent au point de bascule.\n\n1. Temps de corrélation intégré (tau)\n   - Description : Somme des autocorrélations, durée de la mémoire du système.\n   - Pourquoi c\'est une ancre de ralentissement : Tau croît au point critique.\n\n2. Autocorrélation lag-1\n   - Description : Corrélation entre valeurs voisines.\n   - Pourquoi c\'est une ancre de ralentissement : Elle tend vers 1 au ralentissement critique.\n\n3. Susceptibilité\n   - Description : Réponse du système à une petite perturbation, variance croissante.\n   - Pourquoi c\'est une ancre de ralentissement : Elle croît au point de bascule.\n\nPhilosophie : Ces méthodes lisent le ralentissement, pas la géométrie de transition, lue en C3. La criticité peut se manifester sur plusieurs chemins.\n\nCLASSE 5 : MÉTHODES DE DYNAMIQUE-COMPLEXITÉ (d > 4)\n\nObjectif : Capturer la dimension maximale, les degrés de liberté cachés, la complexité dynamique du système.\n\n1. Estimateur de Levina-Bickel (MLE)\n   - Description : Maximum Likelihood Estimation via plus proches voisins.\n   - Pourquoi c\'est une ancre de dynamique-complexité : Peut révéler des dimensions élevées cachées.\n\n2. PCA intrinsèque\n   - Description : Nombre de composantes pour 95% de la variance.\n   - Pourquoi c\'est une ancre de dynamique-complexité : Capture la dimension apparente en multivarié.\n\n3. Local PCA\n   - Description : PCA appliquée localement.\n   - Pourquoi c\'est une ancre de dynamique-complexité : Détecte les variations locales de dimension.\n\n4. Dimension de Graphe (Cluster-Growing)\n   - Description : Compte comment le nombre de nœuds accessibles croît avec la distance topologique.\n   - Pourquoi c\'est une ancre de dynamique-complexité : Non bornée, peut être très élevée.\n\n5. Homologie Persistante\n   - Description : Utilise la topologie algébrique pour trouver des "trous" dans les données.\n   - Pourquoi c\'est une ancre de dynamique-complexité : Mesure la topologie complexe.\n\n6. Mixture de Facteurs (MFA)\n   - Description : Modélisation par sous-espaces multiples.\n   - Pourquoi c\'est une ancre de dynamique-complexité : Adaptée aux données hétérogènes.\n\n7. Dimension Algorithmique (Kolmogorov)\n   - Description : Complexité de la description la plus courte.\n   - Pourquoi c\'est une ancre de dynamique-complexité : Non bornée théoriquement.\n\nPhilosophie : Ces méthodes cherchent les dimensions cachées et la complexité dynamique. Une valeur élevée dit la complexité du système, pas son chaos.\nCLASSE 6 : MÉTHODES DE CHAOS (Divergence)\n\nObjectif : Mesurer le chaos et la divergence dynamique, la sensibilité du système.\n\n1. Pente spectrale (β)\n   - Description : Décroissance en fréquence P(f) ∝ f^{-β}.\n   - Pourquoi c\'est une ancre de chaos : Mesure universelle de structure temporelle.\n\n2. Exposant de Hurst (H)\n   - Description : Persistance/anti-persistance.\n   - Pourquoi c\'est une ancre de chaos : Référence standard pour auto-similarité.\n\n3. Entropie d\'échantillon (Sample Entropy)\n   - Description : Complexité/prédictibilité.\n   - Pourquoi c\'est une ancre de chaos : Mesure de régularité indépendante.\n\n4. Coefficient de Lyapunov maximal (λ)\n   - Description : Sensibilité aux conditions initiales.\n   - Pourquoi c\'est une ancre de chaos : Référence de stabilité dynamique.\n\n5. Indice de multifractalité (Δα)\n   - Description : Largeur du spectre multifractal.\n   - Pourquoi c\'est une ancre de chaos : Mesure d\'hétérogénéité structurelle.\n\n6. Spectre de singularités\n   - Description : Distribution des dimensions locales.\n   - Pourquoi c\'est une ancre de chaos : Signature complète des échelles.\n\nPhilosophie : Ces méthodes lisent le chaos et la divergence du système, sa sensibilité et son instabilité dynamique.\n\nCLASSE 7 : MÉTHODES NULL SIMPLES (Point de Référence)\n\nObjectif : Donner une mesure de base indépendante, sans le spectre de la série, référence des classes C1 à C4.\n\n1. Bruit blanc\n   - Description : Série aléatoire sans structure temporelle, même moyenne et même écart-type.\n   - Comment elle sert de référence : Référence d\'absence de structure.\n\n2. Mouvement brownien fractionnaire (fBm, H = 0,5)\n   - Description : Série auto-similaire de référence.\n   - Comment elle sert de référence : Référence d\'auto-similarité neutre.\n\n3. Permutation\n   - Description : Mêmes valeurs, ordre mélangé.\n   - Comment elle sert de référence : Référence sans ordre temporel.\n\nPhilosophie : Ces méthodes ne donnent pas directement d pour T_log. Elles qualifient C1 confinement, C2 saturation-rugosité, C3 criticité-transition et C4 criticité-ralentissement, à taille, fenêtre et cadence égales.\n\nCLASSE 8 : MÉTHODE NULL SPECTRALE (IAAFT)\n\nObjectif : Donner la référence qui garde le spectre et la distribution de la série, référence de dynamique non linéaire pour C5 dynamique-complexité et C6 chaos seulement.\n\n1. IAAFT\n   - Description : Surrogat qui garde la distribution et le spectre, phases randomisées.\n   - Comment elle sert de référence : Référence de structure linéaire sans dynamique non linéaire.\n\nPhilosophie : Cette méthode ne donne pas directement d pour T_log. Sortir de ce nul dit qu\'il reste de la dynamique au-delà du spectre et de la distribution. Séparation C7/C8 non démontrée au critère gelé le 27 décembre 2026, définition de travail restreinte à C5 et C6, là où l\'écart est mesuré.\n\n\nTITRE : Le Paramètre de Tension Logarithmique\n\n\nT_log : Un Indicateur de Régimes Dynamiques\n\n\nAUTEUR : TagPrint\n\n\nDATE : ∞\n\n\nRÉSUMÉ :\n\nCe document introduit le paramètre T_log, une mesure heuristique conçue pour classifier la dynamique de systèmes complexes.\nInspiré par les concepts de dimension critique en physique statistique, T_log évalue si un système tend vers la **saturation (stabilité)**,\nla **criticité (transition)** ou la **divergence (instabilité)** en fonction de sa taille (n) et de sa dimension effective (d).\nSa formulation simple permet de caractériser l\'état d\'un système et d\'anticiper son évolution, avec des applications potentielles\ndans des domaines variés allant des réseaux sociaux à la cosmologie.\n\n\n\n1.\n\nINTRODUCTION\n\n\nL\'analyse des systèmes complexes requiert des indicateurs pour caractériser leur état dynamique.\nLes systèmes évoluent rarement de manière linéaire ; ils traversent des régimes distincts de stabilité, de transition rapide ou de croissance chaotique.\nLe paramètre T_log est proposé comme un outil simple pour identifier ces régimes en se basant sur deux propriétés fondamentales :\nla taille du système et sa structure dimensionnelle.\n\n\n2.\n\nFORMULATION MATHÉMATIQUE\n\nLe paramètre de tension est défini par :\n\nT_log(n, d) = (d - 4) * log(n)\n\nOù :\n- d : La dimension effective (ou fractale) du système.\n- n : La taille de l\'échantillon ou du système (nombre de points).\n- 4 : La dimension critique (d_crit), point de référence où T_log est nul.\n\nLe signe de T_log dépend de la position de d par rapport à d_crit = 4.\n\n\n3.\n\nLA GRAMMAIRE DE LA MANIFESTATION\n\nT_log permet de diagnostiquer l\'état structurel et énergétique d\'un système selon trois régimes fondamentaux :\n\n- Saturation (Stabilité / Confinement) :\nCondition : T_log < 0 (quand d < 4)\nAction : L\'énergie est BLOQUÉE/CONFINÉE. Tendance à l\'ordre stable.\nSignification : La taille (n) domine la complexité (d). Le système est contraint à une structure de basse dimension,\nfavorisant la stabilité et le confinement énergétique (ex : Soleil, Fluctuations des marchés calmes).\n\n- Criticité (Équilibre / Transition) :\nCondition : T_log ≈ 0 (quand d ≈ 4)\nAction : L\'énergie est libérée de manière optimale, critique. Tendance à la transition.\nSignification : Équilibre parfait entre la taille (n) et la complexité (d). Le système est au seuil de transition (point de bascule).\n\n- Divergence (Instabilité / Explosion) :\nCondition : T_log > 0 (quand d > 4)\nAction : L\'énergie est AMPLIFIÉE/LIBÉRÉE. Tendance au chaos.\nSignification : La complexité (d) domine la taille (n). Le système est en dynamique-complexité élevée (C5), le chaos se lisant en C6,\nfavorisant une instabilité structurelle (ex : Processus chaotiques, Tsunami).\n\n\n4.\n\n\nAVANTAGES ET LIMITES\n\n\nAvantages :\n- Simplicité :\nFacile à calculer une fois n et d connus.\n\n- Généralité :\nConceptuellement indépendant de la nature spécifique du système.\n\n- Pouvoir interprétatif :\nFournit une classification qualitative immédiate des dynamiques.\n\nLimites :\n- Heuristique :\nLa formule n\'est pas dérivée d\'un principe premier pour tous les domaines ; c\'est un modèle inspiré de la physique.\n\n- Dépendance à d :\nL\'utilité du paramètre repose entièrement sur une définition et une mesure robuste\xa0de la dimension effective d.\n\n- Universalité à prouver :\nLa pertinence de la référence d=4 doit être validée empiriquement dans chaque domaine d\'application.\n\n\n---\n\n\nVoie 1 : L\'Hypothèse de la "Dimension fixe" (La Loupe de Surface)\nDans cette approche, on accepte que la donnée (série temporelle) soit une projection simplifiée du système.\n\n\nPhilosophie :\n\n\nOn considère que même si le système global est multidimensionnel, le signal mesuré (par ex: le taux de PM2.5) contient\nune "empreinte" suffisante pour mesurer son intensité entre différentes villes ou périodes et comprendre sa dynamique (par ex: pm2.5 vs ville).\nLe but n\'est plus de prédire la vraie tension ultime du système (par ex: climatique), mais de surveiller sa résilience. Ou plutôt sa tension.\n\n\nLe risque :\n\n\nLe risque est l\'aveuglement. Si la "corde" (le signal PM2.5) casse à cause d\'une force invisible à cette échelle (ex: une nouvelle interaction chimique complexe),\nle modèle\xa0de base fixé avec un d fixe ne le verra qu\'une fois la rupture consommée.\xa0\n\n\n---\n\n\nVoie 2 : La "Triangulation d\'Échelle" (La Loupe Multidimensionnelle)\xa0La Stratégie des ancres C1 à C8 (Confinement, Saturation-Rugosité, Criticité-Transition, Criticité-Ralentissement, Dynamique-Complexité, Chaos, Null simples, Null spectral IAAFT)\n\n\nCette voie refuse de se contenter d\'une seule mesure de $d$ et cherche à capturer la "vraie tension".\n\n\nPhilosophie :\n\n\nOn considère que pour valider scientifiquement le régime du système, il faut tester si la complexité des régimes la tension à travers les régimes.\nÀ l\'aide d\'ajout de plusieurs méthodes, ainsi reflétant différent régime du système (saturation, critique, divergence).\n\n\n2. La Phase Holographique (Avant le $T_{log}$ finale)\n\nC\'est l\'étape de la "loupe multiple". Avant de dire quoi que ce soit sur le systèmes/datas étudié, projetez les données sur trois ancres\n(Saturation, Transition, Divergence). Ce que vous voyez : Non pas un point, mais un spectre. Cela ne porte pas sur une simple comparaison de méthodes,\nmais sur un système dynamique. Vous ne cherchez pas la convergence (que tous les $d$ disent la même chose), vous cherchez à capturer le système\nentre plusieurs feux. La Stratégie des ancres C1 à C8 (Confinement, Saturation-Rugosité, Criticité-Transition, Criticité-Ralentissement, Dynamique-Complexité, Chaos, Null simples, Null spectral IAAFT).\n\n\nIl faut forcer le système à révéler sa tension en calculant :\n\nUne Ancre de Saturation ($d_{bas}$) : Utiliser une méthode type Higuchi ou Katz (bornée entre 1 et 2). Elle représente la structure stable, le "sol" du système.\nUne Ancre de Transition ($d_{moyen}$) : Utiliser la PCA ou la Dimension d\'Information. Une dimension se rapprochant de la criticité. Elle capte la complexité\napparente des interactions actuelles.\nUne Ancre de Divergence ($d_{haut}$) : Utiliser un estimateur type Levina-Bickel ou la dimension de Lyapunov sur\nl\'espace des phases. Elle va chercher les degrés de liberté cachés, là où le système pourrait "exploser".\nDes Ancres null C7 et C8 ($d_{null}$) :\xa0Elle est conçue pour servir de "contrepoids" ou de validation aux méthodes (M1), (M2) et (M3).\nL\'important est que C7 et C8, les références nulles, soient indépendantes conceptuellement des classes C1 à C6, tout en étant calculable sur les mêmes données.\n\n\nOn calibre des $d$ de différentes natures :\xa0\n\n\nC\'est le point le plus important : on ne conclut rien tant que la robustesse n\'est pas prouvée. Avant de parler d\'hologramme ou de tension,\nchaque $d$ calculé (HFD, PCA, Levina-Bickel, etc.) doit passer par des tests de stress (bruit, perte de données, sensibilité aux paramètres, etc).\nEnfin savoir si le signal est "réel" : Intégrer des modèles nuls,\xa0et des analyses de falsification.\xa0\n\n\nPour vérifier que les références nulles C7 et C8 sont bien définies, elles doivent passer ces tests :\n1. **Invariance d\'échelle** : Rester stable sous changement d\'unités\n2. **Monotonie** : Varier de manière cohérente avec la complexité\n3. **Interprétabilité** : Avoir une signification physique claire\n4. **Robustesse** : Résister au bruit de mesure\n\nCe n\'est qu\'une fois que l\'on sait que chaque méthode est "solide" (qu\'elle ne produit pas qu\'un seul signal aléatoire) que l\'on peut penser à la triangulation.\n\n\n2.1. La non-convergence comme Signal, pas comme Erreur\n\nJe rejette l\'idée que les ancres (les différents $d$) doivent être "proches" pour que le système soit cohérent. Si une méthode de base dimension (saturation)\ndonne $d=1.5$ et une méthode de haute dimension (divergence) donne $d=8$, cet écart n\'est pas un "flou" à corriger ou à éliminer par un seuil. C\'est la\nsignature réelle de la complexité du système à cet instant $t$. Dire que le système est en "mutation" seulement si l\'image est floue est une conclusion hâtive.\nLe système est cet hologramme de tensions multiples. Vouloir rapprocher les points, c\'est falsifier la nature intrinsèque des données. D\'où l\'important d\'une bonne\npréparations, vérification et nettoyage des données. La Vraie Tension : Elle ne se trouve pas dans un point moyenné, mais dans l\'étendue totale du spectre\ncouvert par les différents $d$. La Triangulation sans perte : Au lieu de chercher à produire un chiffre unique qui rassurerait l\'observateur, la triangulation\ndoit servir à cartographier l\'incertitude. Si vous avez trois régimes ($d$ bas, moyen, haut), la "tension" est le champ de force qui existe entre eux.\n\n\nApplication :\xa0 doit vérifier que chaque méthode calcule un signale réelle et pas fictif du système. La Voie 2 cherche à prouver\nscientifiquement que la tension mesurée n\'est pas un mirage en calibrant le système sur plusieurs dimensions.\n\n\n\n\n3. La Triangulation (Le Spectre de Tension)\n\nCalcule un $T_{log}$ final avec incertitude.\n\n\nLa triangulation ne doit pas être un prétexte pour lisser la donnée, mais elle reste une étape nécessaire pour extraire la "substance" du système.\nC\'est là que réside la subtilité : trianguler n\'est pas moyenner.\xa0La triangulation est l\'acte de faire interagir les régimes pour voir ce qu\'ils révèlent\nensemble, sans pour autant sacrifier la singularité de chaque mesure.\n\n\n"Vecteur de Tension" comme approche géométrique pour la triangulation.\xa0\u200bL\'idée de traiter les d comme un vecteur.\xa0\u200b\n\n\nPrincipe :\n\n\nOn définit un point de référence (le système au repos), qualifié par C7 et C8.\nChaque ancre (d_{confinement}, d_{rugosite}, d_{transition}, d_{ralentissement}, d_{complexite}, d_{chaos}, d_{null}, d_{iaaft}) devient une coordonnée dans un espace à 8 dimensions.\xa0\n\n\nLa Triangulation comme "Confrontation de Vérités"\n\n\nSi on ne fait que l\'étaler (le spectre), on a une collection de mesures. Si on triangule, on cherche la tension structurelle.\xa0\nImaginez trois cordes tirant un objet dans trois directions (les trois régimes). L\'objet ne va pas au "centre" (moyenne),\nil se déplace là où la tension est la plus forte.\xa0Le $T_{log}$ final devient alors la mesure de cette force résultante. C\'est cela\nqui rend le signal "réel" :\xa0 il est la tension, le\xa0point d\'équilibre (ou de rupture) des méthodes et régimes testées.\n\n\nPourquoi la méthode de "moyennes" sont incorrectes ici ? Car elles partent du principe que l\'écart entre les mesures est une "erreur".\xa0Dans les systèmes\ncomplexes,\xa0l\'écart entre un $d$ de base et un $d$ de haute dimension est l\'information la plus précieuse.\xa0Moyenner, c\'est considérer que le\xa0système\ndoit se comporter de manière ordonnée. Trianguler sans moyenner, c\'est accepter que le système puisse être simultanément simple et chaotique.\xa0\nOn vérifie la robustesse de chaque "loupe" (Test de stress). On étale les résultats pour voir le spectre (L\'image holographique). On triangule pour définir la\nTension Globale, qui n\'est pas une moyenne, mais la mesure de l\'écartement et de la puissance des régimes en présence.\xa0C\'est ainsi que l\'on obtient un\n$T_{log}$ qui a une chance de conclure sur un régime global de manière fiable.\xa0On ne cherche pas à réduire le bruit, on cherche à comprendre ce que le\nbruit nous dit de la structure.\n\n\n\n\nCONCLUSION\n\n\nLe paramètre T_log est proposé comme un puissant outil heuristique pour l\'analyse des systèmes complexes.\nEn reliant la taille (n) et la structure (d) d\'un système, il offre un cadre unifié pour identifier les régimes de saturation, de criticité et de divergence.\nBien que son universalité nécessite des validations empiriques approfondies, il constitue un point de départ prometteur pour analyser\net anticiper les transitions structurelles dans des contextes variés.\n\n\n\n\n'
+
+CLASSES_C1_C8 = {
+    "C1": "confinement", "C2": "saturation-rugosite",
+    "C3": "criticite-transition",
+    "C4": "criticite-ralentissement",
+    "C5": "dynamique-complexite", "C6": "chaos",
+    "C7": "nulls simples", "C8": "IAAFT seul",
+}
+# Numérique et prétraitement — constantes axe, fini/JSON, résolution, zscore, plongement.
+
+PHI = (1.0 + math.sqrt(5.0)) / 2.0
+
+THEILER_FACTOR_DEFAULT = 1.0 / PHI
+
+HARMONIC_PROB_DEFAULT = 0.45
+
+AXE_AGGREGATIONS = ("mean", "topk")
+
+AXE_TOPK_DEFAULT = 10
+
+AXE_DETAIL_TOP_DEFAULT = 20
+
+AXE_MIN_GROUP_FRAC_DEFAULT = 0.08
+
+AXE_DENSITY_CORRECTIONS = ("none", "flag", "inverse_density", "uniformize")
+
+AXE_DENSITY_CORRECTION_DEFAULT = "inverse_density"
+
+AXE_DENSITY_RATIO_FLAG = 2.0
+
+AXE_WEIGHT_CAP_DEFAULT = 10.0
+
+AXE_LOCAL_WINDOW_FRACS_DEFAULT = (0.08, 0.12, 0.18, 0.25)
+
+def _fini_ou_none(val: Any) -> Optional[float]:
+    """Float fini ou None, jamais de NaN silencieux."""
+    try:
+        v = float(val)
+        return v if math.isfinite(v) else None
+    except (ValueError, TypeError, OverflowError):
+        return None
+
+def nettoyer_json(obj: Any) -> Any:
+    """Convertit récursivement un objet en JSON strict (NaN/Inf -> None)."""
+    if isinstance(obj, dict):
+        return {str(k): nettoyer_json(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [nettoyer_json(v) for v in obj]
+    if isinstance(obj, np.ndarray):
+        return [nettoyer_json(v) for v in obj.tolist()]
+    if isinstance(obj, (bool, np.bool_)):
+        return bool(obj)
+    if isinstance(obj, (int, np.integer)):
+        return int(obj)
+    if isinstance(obj, (float, np.floating)):
+        return _fini_ou_none(obj)
+    return obj
+
+def contrat_resolution(x, resolution=None, numerical_ulps=32.0):
+    """Résolution en unités du flux. Garde de représentation flottante relative,
+    distincte d'une résolution instrumentale. Sans spécification instrumentale,
+    ne certifie ni précision physique ni absence de variation.
+    """
+    a = np.asarray(x, float)
+    if resolution is not None and (
+        not math.isfinite(float(resolution)) or float(resolution) < 0
+    ):
+        raise ValueError("resolution doit être finie non négative")
+    if not math.isfinite(float(numerical_ulps)) or numerical_ulps < 0:
+        raise ValueError("numeric_ulps invalide")
+    good = a.size > 0 and bool(np.isfinite(a).all())
+    mag = float(np.max(abs(a))) if good else None
+    with np.errstate(over="ignore", invalid="ignore"):
+        ulp = float(np.spacing(mag)) if mag is not None else None
+    if ulp is not None and not math.isfinite(ulp):
+        ulp = np.finfo(float).eps * mag
+    floor = float(ulp * numerical_ulps) if ulp is not None else None
+    with np.errstate(over="ignore", invalid="ignore"):
+        span = float(np.ptp(a)) if good else None
+    lim = max(float(resolution or 0), floor or 0)
+    return {
+        "span": _fini_ou_none(span),
+        "resolution_declared": resolution,
+        "numerical_ulps": numerical_ulps,
+        "representation_floor": _fini_ou_none(floor),
+        "effective_floor": _fini_ou_none(lim),
+        "unresolved": bool(
+            span is not None and math.isfinite(span) and 0 < span <= lim
+        ),
+        "resolution_source": (
+            "declared_and_representation"
+            if resolution is not None
+            else "representation_only"
+        ),
+    }
+
+def _zscore(x):
+    """Division relative après centrage; aucune coupure d'amplitude absolue."""
+    a = np.asarray(x, float)
+    if not a.size:
+        return a.copy()
+    c = a - a[0]
+    scale = float(np.max(abs(c)))
+    if scale == 0.0:
+        return np.zeros_like(a)
+    if not math.isfinite(scale):
+        raise ValueError("Etendue non finie: revoir unités")
+    y = c / scale
+    sd = float(np.std(y))
+    return (y - float(np.mean(y))) / sd if sd > 0 else np.zeros_like(y)
+
+def _etendue_unite_resolue(x, min_len):
+    """Return a finite relative series or None; no implicit missing-value handling.
+
+    This is numerical qualification only, not a physical noise model. Input resolution
+    declared by the caller is enforced upstream by prepare_series_with_continuity.
+    """
+    a = np.asarray(x, dtype=float)
+    if a.ndim != 1 or len(a) < min_len or not np.isfinite(a).all():
+        return None
+    info = contrat_resolution(a)
+    span = info["span"]
+    if span is None or span <= 0 or info["unresolved"]:
+        return None
+    return (a - float(np.min(a))) / span
+
+def benjamini_hochberg(pvalues: Sequence[float]) -> List[float]:
+    """Correction FDR Benjamini-Hochberg (héritée de v8)."""
+    m = len(pvalues)
+    if m == 0:
+        return []
+    arr = np.asarray(pvalues, dtype=float)
+    order = np.argsort(arr)
+    ranked = arr[order]
+    qvals = np.empty(m, dtype=float)
+    prev = 1.0
+    for i in range(m - 1, -1, -1):
+        val = ranked[i] * m / float(i + 1)
+        prev = min(prev, val)
+        qvals[i] = prev
+    out = np.empty(m, dtype=float)
+    out[order] = np.clip(qvals, 0.0, 1.0)
+    return out.tolist()
+
+def ami_tau(
+    x: np.ndarray, max_tau: Optional[int] = None, bins: int = 16
+) -> int:
+    """Délai optimal par premier minimum de l'information mutuelle moyenne (AMI)."""
+    n = len(x)
+    mt = max(
+        2, min(max_tau if max_tau is not None else min(40, n // 10), n // 4)
+    )
+    if mt <= 2:
+        return 1
+    z = _zscore(x)
+    lo, hi = float(np.min(z)), float(np.max(z))
+    if not (hi > lo):
+        return 1
+    edges = np.linspace(lo, hi, bins + 1)
+    q = np.clip(np.digitize(z, edges[1:-1]), 0, bins - 1)
+    mis: List[float] = []
+    for tau in range(1, mt + 1):
+        a = q[:-tau]
+        b = q[tau:]
+        joint = (
+            np.bincount(a * bins + b, minlength=bins * bins)
+            .reshape(bins, bins)
+            .astype(float)
+        )
+        joint /= joint.sum()
+        pa = joint.sum(axis=1, keepdims=True)
+        pb = joint.sum(axis=0, keepdims=True)
+        denom = pa * pb
+        mask = (joint > 0) & (denom > 0)
+        mi = float(np.sum(joint[mask] * np.log(joint[mask] / denom[mask])))
+        mis.append(mi)
+    # V2.4.0 : autoriser tau=1 pour les cartes discrètes à décorrélation rapide
+    if len(mis) >= 2 and mis[0] <= mis[1]:
+        return 1
+    ac1 = float(np.corrcoef(z[:-1], z[1:])[0, 1]) if n > 4 else 0.0
+    if math.isfinite(ac1) and (ac1 < 0.0 or abs(ac1) < 0.35):
+        return 1
+    for i in range(1, len(mis) - 1):
+        if mis[i] <= mis[i - 1] and mis[i] <= mis[i + 1]:
+            return i + 1
+    return int(np.argmin(mis)) + 1
+
+def takens_embedding(
+    x: np.ndarray, m: int, tau: int, boundaries: Optional[Sequence[int]] = None
+) -> Tuple[np.ndarray, np.ndarray]:
+    """Reconstruire l'espace des phases de Takens en excluant les raccords de blocs."""
+    n = len(x)
+    span = (m - 1) * tau
+    if n <= span + 2:
+        return np.empty((0, m), dtype=float), np.empty(0, dtype=int)
+    max_s = n - span
+    starts = np.arange(max_s, dtype=int)
+    if boundaries:
+        keep = np.ones(max_s, dtype=bool)
+        for b in boundaries:
+            lo = max(0, int(b) - span)
+            hi = min(max_s, int(b))
+            if hi > lo:
+                keep[lo:hi] = False
+        starts = starts[keep]
+    if len(starts) == 0:
+        return np.empty((0, m), dtype=float), starts
+    cols = [x[starts + k * tau] for k in range(m)]
+    return np.column_stack(cols), starts
+
+def _choose_embed_params(x: np.ndarray, m_target: int = 5) -> Tuple[int, int]:
+    """Choix (m, tau) de plongement borné."""
+    tau = ami_tau(x)
+    n = len(x)
+    m = m_target
+    while m > 2 and n - (m - 1) * tau < max(40, 6 * m):
+        m -= 1
+    if n - (m - 1) * tau < 20:
+        tau = 1
+        m = min(3, max(2, n // 15))
+    return m, tau
+# Estimateurs des champs C2-C6 — formules des champs de batterie, registre par groupe.
+
+def higuchi_fd(x: np.ndarray, k_max: Optional[int] = None) -> Optional[float]:
+    """Dimension fractale de Higuchi (HFD), plage typique [1, 2]."""
+    z = _zscore(x)
+    n = len(z)
+    if n < 20:
+        return None
+    km = k_max if k_max is not None else max(4, min(16, n // 8))
+    lk = []
+    ks = []
+    for k in range(1, km + 1):
+        lm = []
+        for m in range(k):
+            idx = np.arange(m, n, k)
+            if len(idx) < 2:
+                continue
+            diff = np.abs(np.diff(z[idx]))
+            norm = (n - 1.0) / ((len(idx) - 1.0) * k * k)
+            lm.append(float(np.sum(diff) * norm))
+        if lm:
+            val = float(np.mean(lm))
+            if val > 0 and math.isfinite(val):
+                lk.append(math.log(val))
+                ks.append(math.log(1.0 / k))
+    if len(ks) < 3:
+        return None
+    return _fini_ou_none(np.polyfit(ks, lk, 1)[0])
+
+def katz_fd(x: np.ndarray) -> Optional[float]:
+    """Dimension fractale de Katz CORRIGÉE planaire (dt=1, amplitude standardisée, v1)."""
+    n = len(x)
+    if n < 10:
+        return None
+    z = _zscore(x)
+    dy = np.diff(z)
+    L = float(np.sum(np.sqrt(1.0 + dy * dy)))
+    if L <= 0:
+        return None
+    dx = np.arange(n, dtype=float)
+    d = float(np.max(np.sqrt(dx * dx + (z - z[0]) ** 2)))
+    if d <= 0:
+        return None
+    a = L / (n - 1.0)
+    if a <= 0:
+        return None
+    denom = math.log10(d / a)
+    if abs(denom) <= 1e-12:
+        return None
+    return _fini_ou_none(math.log10(L / a) / denom)
+
+def petrosian_fd(x: np.ndarray) -> Optional[float]:
+    """Dimension fractale de Petrosian (changements de signe de la dérivée)."""
+    n = len(x)
+    if n < 10:
+        return None
+    dy = np.diff(x)
+    signs = np.sign(dy)
+    signs = signs[signs != 0]
+    if len(signs) < 2:
+        return 1.0
+    n_delta = int(np.sum(signs[1:] != signs[:-1]))
+    denom = math.log10(n) + math.log10(n / (n + 0.4 * n_delta))
+    if abs(denom) <= 1e-12:
+        return None
+    return _fini_ou_none(math.log10(n) / denom)
+
+def sevcik_fd(x: np.ndarray) -> Optional[float]:
+    """Dimension fractale de Sevcik (approximation Hausdorff pour courbes)."""
+    n = len(x)
+    if n < 10:
+        return None
+    yn = _etendue_unite_resolue(x, 10)
+    if yn is None:
+        return None
+    dx = 1.0 / (n - 1.0)
+    L = float(np.sum(np.sqrt(dx * dx + np.diff(yn) ** 2)))
+    if L <= 0:
+        return None
+    return _fini_ou_none(1.0 + math.log(L) / math.log(2.0 * (n - 1.0)))
+
+def box_counting_fd(x: np.ndarray, n_scales: int = 8) -> Optional[float]:
+    """Dimension de Minkowski (box-counting) sur la courbe normalisée [0, 1]^2."""
+    n = len(x)
+    if n < 20:
+        return None
+    yn = _etendue_unite_resolue(x, 20)
+    if yn is None:
+        return None
+    tn = np.linspace(0.0, 1.0, n)
+    scales = np.unique(np.geomspace(4, max(8, n // 4), n_scales).astype(int))
+    lns, lnc = [], []
+    for s in scales:
+        ix = np.clip((tn * s).astype(int), 0, s - 1)
+        iy = np.clip((yn * s).astype(int), 0, s - 1)
+        cnt = len(set(zip(ix.tolist(), iy.tolist())))
+        if cnt > 0:
+            lns.append(math.log(s))
+            lnc.append(math.log(cnt))
+    if len(lns) < 3:
+        return None
+    return _fini_ou_none(np.polyfit(lns, lnc, 1)[0])
+
+def dfa_alpha(
+    x: np.ndarray, min_win: int = 4, max_win: Optional[int] = None
+) -> Optional[float]:
+    """Exposant DFA d'ordre 1 sur la série intégrée et centrée."""
+    n = len(x)
+    if n < 32:
+        return None
+    mw = max_win if max_win is not None else max(min_win + 4, n // 4)
+    if mw <= min_win:
+        return None
+    u = _etendue_unite_resolue(x, 32)
+    if u is None:
+        return None
+    y = np.cumsum(u - float(np.mean(u)))
+    wins = np.unique(np.geomspace(min_win, mw, 12).astype(int))
+    wins = wins[wins >= 4]
+    if len(wins) < 3:
+        return None
+    lw, lf = [], []
+    for w in wins:
+        n_seg = n // w
+        if n_seg < 2:
+            continue
+        t = np.arange(w, dtype=float)
+        t_c = t - t.mean()
+        denom = float(np.sum(t_c * t_c))
+        seg_vars = []
+        for s in range(n_seg):
+            seg = y[s * w : (s + 1) * w]
+            seg_c = seg - seg.mean()
+            slope = float(np.sum(t_c * seg_c)) / denom
+            resid = seg_c - slope * t_c
+            seg_vars.append(float(np.mean(resid * resid)))
+        f = math.sqrt(float(np.mean(seg_vars)))
+        if f > 0 and math.isfinite(f):
+            lw.append(math.log(w))
+            lf.append(math.log(f))
+    if len(lw) < 3:
+        return None
+    return _fini_ou_none(np.polyfit(lw, lf, 1)[0])
+
+def dfa_dimension(x: np.ndarray) -> Optional[float]:
+    """Dimension DFA CORRIGÉE fGn/fBm (v1) :
+    - alpha <= 1 (bruit fractionnaire fGn) -> H = alpha, d = 2 - H
+    - alpha > 1  (mouvement brownien fractionnaire fBm) -> H = alpha - 1, d = 2 - H = 3 - alpha
+    """
+    a = dfa_alpha(x)
+    if a is None:
+        return None
+    h = a if a <= 1.0 else (a - 1.0)
+    h = max(0.01, min(0.99, h))
+    return _fini_ou_none(2.0 - h)
+
+def permutation_entropy(
+    x: np.ndarray, order: int = 3, delay: int = 1
+) -> Optional[float]:
+    """Entropie permutée normalisée dans [0, 1] (témoin séquentiel)."""
+    n = len(x)
+    if n < order * delay + 5:
+        return None
+    m = order
+    idx = (
+        np.arange(n - (m - 1) * delay)[:, None] + np.arange(m)[None, :] * delay
+    )
+    perms = np.argsort(x[idx], axis=1)
+    weights = np.array([m**i for i in range(m)], dtype=np.int64)
+    codes = perms @ weights
+    _, counts = np.unique(codes, return_counts=True)
+    p = counts / counts.sum()
+    pe = -float(np.sum(p * np.log(p)))
+    pe_norm = pe / math.log(math.factorial(m))
+    return _fini_ou_none(np.clip(pe_norm, 0.0, 1.0))
+
+def _d2_distances(
+    mat: np.ndarray, starts: np.ndarray, theiler: int, cap: int = 600
+) -> Tuple[Optional[np.ndarray], int]:
+    """Distances euclidiennes du nuage plongé."""
+    n = len(mat)
+    if n > cap:
+        idx = np.linspace(0, n - 1, cap).astype(int)
+        mat = mat[idx]
+        starts = starts[idx]
+    if len(mat) < 24:
+        return None, 0
+    d_all = pdist(mat, metric="euclidean")
+    # Masque d'exclusion de Theiler sur les indices de départ
+    s_i, s_j = np.triu_indices(len(starts), k=1)
+    mask = np.abs(starts[s_j] - starts[s_i]) > int(theiler)
+    d = d_all[mask]
+    d = d[d > 1e-12]
+    if d.size < 200:
+        return None, int(d.size)
+    return d, int(d.size)
+
+def _stable_window_median(
+    loc: np.ndarray, tol: float = 0.15, min_len: int = 4
+) -> Optional[float]:
+    """Médiane de fenêtre stable des pentes D2."""
+    best: Optional[Tuple[int, int]] = None
+    L = len(loc)
+    for a in range(L):
+        for b in range(a + min_len, L + 1):
+            w = loc[a:b]
+            if (
+                np.all(w > 0.2)
+                and (float(np.max(w)) - float(np.min(w))) <= tol
+            ):
+                if best is None or (b - a) > (best[1] - best[0]):
+                    best = (a, b)
+    if best is None:
+        return None
+    return float(np.median(loc[best[0] : best[1]]))
+
+def _d2_slope_A2(
+    mat: np.ndarray, starts: np.ndarray, theiler: int, cap: int = 600
+) -> Tuple[Optional[float], int]:
+    """Pente Grassberger-Procaccia variante A2 (réparation clause b sinus de V1.4.1).
+
+    Grille fine de 120 rayons (quantiles [0.0005, 0.30]), pentes locales par
+    régression sur largeur log fixe 0.40, plus longue fenêtre stable, AUCUN repli.
+    """
+    d, npairs = _d2_distances(mat, starts, theiler, cap=cap)
+    if d is None:
+        return None, npairs
+    r_lo, r_hi = np.quantile(d, [0.0005, 0.30])
+    if not (r_hi > r_lo > 0):
+        return None, npairs
+    radii = np.exp(np.linspace(math.log(r_lo), math.log(r_hi), 120))
+    cnt, _ = np.histogram(d, bins=np.concatenate(([0.0], radii)))
+    C = np.cumsum(cnt) / d.size
+    ok = (C > 0) & (C < 1)
+    radii, C = radii[ok], C[ok]
+    if len(radii) < 15:
+        return None, npairs
+    lr, lc = np.log(radii), np.log(C)
+    width = 0.40
+    # Calcul vectorisé des fenêtres locales de largeur log 0.40
+    left = np.searchsorted(lr, lr - width * 0.5, side="left")
+    right = np.searchsorted(lr, lr + width * 0.5, side="right")
+    loc: List[float] = []
+    for i in range(len(lr)):
+        a, b = int(left[i]), int(right[i])
+        if b - a >= 5:
+            loc.append(float(np.polyfit(lr[a:b], lc[a:b], 1)[0]))
+    if len(loc) < 4:
+        return None, npairs
+    return _stable_window_median(np.asarray(loc)), npairs
+
+def _d2_slope_regD(
+    mat: np.ndarray, starts: np.ndarray, theiler: int, cap: int = 600
+) -> Tuple[Optional[float], int]:
+    """Témoin D (V1.4.1) : OLS de ln C(r) sur ln r pour C in [0.02, 0.25]."""
+    d, npairs = _d2_distances(mat, starts, theiler, cap=cap)
+    if d is None:
+        return None, npairs
+    r_lo, r_hi = np.quantile(d, [0.0005, 0.50])
+    if not (r_hi > r_lo > 0):
+        return None, npairs
+    radii = np.exp(np.linspace(math.log(r_lo), math.log(r_hi), 100))
+    cnt, _ = np.histogram(d, bins=np.concatenate(([0.0], radii)))
+    C = np.cumsum(cnt) / d.size
+    sel = (C >= 0.02) & (C <= 0.25)
+    if int(sel.sum()) < 8:
+        return None, npairs
+    return float(np.polyfit(np.log(radii[sel]), np.log(C[sel]), 1)[0]), npairs
+
+def d2_curve(
+    x: np.ndarray,
+    tau: Optional[int] = None,
+    boundaries: Optional[Sequence[int]] = None,
+    cap: int = 600,
+    method: str = "A2",
+    m_max: int = 14,
+) -> Tuple[Dict[int, Optional[float]], int]:
+    """Courbe D2(m), m = 2..m_max. method='A2' (défaut V2.0.0) ou 'D' (témoin)."""
+    if method not in ("A2", "D"):
+        raise ValueError(f"Méthode D2 inconnue : {method!r}")
+    slope_fn = _d2_slope_A2 if method == "A2" else _d2_slope_regD
+    z = _zscore(x)
+    tau_base = ami_tau(z) if tau is None else max(1, int(tau))
+    curve: Dict[int, Optional[float]] = {}
+    for m in range(2, m_max + 1):
+        mat, starts = takens_embedding(z, m, tau_base, boundaries=boundaries)
+        if len(mat) < 24:
+            curve[m] = None
+            continue
+        slope, _ = slope_fn(mat, starts, theiler=(m - 1) * tau_base, cap=cap)
+        curve[m] = _fini_ou_none(slope)
+    return curve, tau_base
+
+def find_plateau(
+    curve: Dict[int, Optional[float]],
+    tol: float = 0.25,
+    min_len: int = 3,
+    n_obs: Optional[int] = None,
+) -> Tuple[Optional[Tuple[int, float]], List[Dict[str, Any]]]:
+    """Détecte le plus long plateau stable (variation <= tol, longueur >= min_len).
+
+    V2.4.0 : lorsque `n_obs` est fourni, applique la borne de fiabilité finie
+    d'Eckmann-Ruelle (`d_max = 2 * log10(n_obs)`) et rejette les faux plateaux
+    de saturation en haut de courbe (m0 >= 8 et d >= 0.78 * m0).
+    """
+    d_er_max = (
+        (2.0 * math.log10(float(n_obs)))
+        if (n_obs is not None and n_obs >= 20)
+        else None
+    )
+    ms = sorted(
+        k for k, v in curve.items() if v is not None and math.isfinite(v)
+    )
+    wins: List[Dict[str, Any]] = []
+    best: Optional[Tuple[int, int, float]] = None
+    for i in range(len(ms)):
+        for j in range(i + min_len, len(ms) + 1):
+            sub_m = ms[i:j]
+            if sub_m[-1] - sub_m[0] != len(sub_m) - 1:
+                break
+            vals = [float(curve[m]) for m in sub_m]  # type: ignore[arg-type]
+            span = max(vals) - min(vals)
+            if span <= tol:
+                med = float(np.median(vals))
+                if d_er_max is not None and med > d_er_max:
+                    continue
+                if sub_m[0] >= 8 and med >= 0.78 * sub_m[0]:
+                    continue
+                wins.append(
+                    {
+                        "m0": sub_m[0],
+                        "m1": sub_m[-1],
+                        "len": len(sub_m),
+                        "d": med,
+                        "span": span,
+                    }
+                )
+                if (
+                    best is None
+                    or len(sub_m) > best[1]
+                    or (len(sub_m) == best[1] and span < best[2])
+                ):
+                    best = (sub_m[0], len(sub_m), span)
+    if best is None:
+        return None, wins
+    m0 = best[0]
+    match = [w for w in wins if w["m0"] == m0 and w["len"] == best[1]][0]
+    return (int(m0), float(match["d"])), wins
+
+def correlation_d2(x: np.ndarray, method: str = "A2") -> Optional[float]:
+    """Dimension de corrélation scalaire (plateau A2 ou repli None sans invention)."""
+    curve, _ = d2_curve(x, cap=400, method=method, m_max=10)
+    win, _ = find_plateau(curve, n_obs=len(x))
+    return _fini_ou_none(win[1]) if win is not None else None
+
+def information_d1(x: np.ndarray) -> Optional[float]:
+    """Dimension d'information D1 via entropie de Shannon multi-échelles."""
+    z = _zscore(x)
+    m, tau = _choose_embed_params(z, m_target=4)
+    mat, _ = takens_embedding(z, m, tau)
+    if len(mat) < 30:
+        return None
+    eps_list = np.geomspace(0.15, 1.5, 8)
+    le, lh = [], []
+    for eps in eps_list:
+        q = np.floor(mat / eps).astype(np.int64)
+        _, counts = np.unique(q, axis=0, return_counts=True)
+        p = counts / counts.sum()
+        h = -float(np.sum(p * np.log(p)))
+        if h > 0 and math.isfinite(h):
+            le.append(math.log(eps))
+            lh.append(h)
+    if len(le) < 3:
+        return None
+    return _fini_ou_none(-np.polyfit(le, lh, 1)[0])
+
+def visibility_graph_dimension(
+    x: np.ndarray, max_points: int = 220
+) -> Optional[float]:
+    """Dimension estimée à partir de la queue des degrés du graphe de visibilité naturel."""
+    n = len(x)
+    if n < 20:
+        return None
+    if n > max_points:
+        idx = np.linspace(0, n - 1, max_points).astype(int)
+        y = x[idx]
+    else:
+        y = x
+    m = len(y)
+    deg = np.zeros(m, dtype=int)
+    for i in range(m - 1):
+        max_slope = -math.inf
+        for j in range(i + 1, m):
+            slope = (y[j] - y[i]) / (j - i)
+            if slope > max_slope:
+                deg[i] += 1
+                deg[j] += 1
+                max_slope = slope
+    pos = deg[deg > 0]
+    if len(pos) < 10:
+        return None
+    vals, cnts = np.unique(pos, return_counts=True)
+    if len(vals) < 3:
+        return None
+    # Pente log-log de la survie CCDF P(K >= k)
+    ccdf = np.cumsum(cnts[::-1])[::-1] / cnts.sum()
+    ok = ccdf > 0
+    if int(ok.sum()) < 3:
+        return None
+    gamma = -float(np.polyfit(np.log(vals[ok]), np.log(ccdf[ok]), 1)[0])
+    return _fini_ou_none(max(0.5, min(10.0, gamma)))
+
+def two_nn_points_detail(P: np.ndarray, trim: float = 0.10) -> Dict[str, Any]:
+    """TwoNN: régression historique, qualification conservatrice du support.
+
+    Dans le modèle homogène local, log(mu)=log(r2/r1) est exponentielle de
+    taux d; médiane attendue log(2)/d. Une dimension estimée au-delà de 4m
+    et médiane < log(2)/(4m) signalent un conflit extrême de modèle/échelle
+    avec le nuage dans R^m. Ce n'est ni un percentile, ni une preuve
+    d'homogénéité, et les rayons partagent des points. Le facteur 4 est une
+    marge de sécurité, pas une saturation: on abstient sans tronquer d.
+    """
+    P = np.asarray(P, dtype=float)
+    n = len(P) if P.ndim else 0
+    m = int(P.shape[1]) if P.ndim == 2 else 0
+    out = {
+        "value": None,
+        "raw_regression": None,
+        "status": "NON_ESTIMABLE_INPUT",
+        "n_points": n,
+        "ambient_dimension": m,
+        "valid_ratios": 0,
+        "retained_ratios": 0,
+        "tied_positive_radii": 0,
+        "zero_or_unresolved_first_radius": 0,
+        "median_log_ratio": None,
+        "ambient_conflict_factor": 4.0,
+        "median_model_reference_log2_over_4m": (
+            math.log(2.0) / (4 * m) if m else None
+        ),
+        "model_validation": "NOT_ESTABLISHED",
+        "interpretation": "descriptive, no independent-neighborhood p-value",
+    }
+    if (
+        P.ndim != 2
+        or m < 1
+        or n < 20
+        or not np.isfinite(P).all()
+        or not math.isfinite(trim)
+        or not 0 <= trim < 1
+    ):
+        return out
+    with np.errstate(over="ignore", invalid="ignore"):
+        scale = float(np.max(np.ptp(P, axis=0)))
+    if not math.isfinite(scale) or scale <= 0:
+        out["status"] = "NON_ESTIMABLE_COORDINATE_SPAN"
+        return out
+    # Avoid squared distance overflow/underflow. Keep ordinary native
+    # coordinates bitwise, avoiding altered tie-breaking on usual support.
+    if scale < 1e-100 or scale > 1e100:
+        Q = (P - P[0]) / scale
+        radius_floor = 64 * np.finfo(float).eps
+    else:
+        Q = P
+        radius_floor = 64 * np.finfo(float).eps * scale
+    out["radius_floor_represented"] = float(radius_floor)
+    tree = cKDTree(Q)
+    dists, _ = tree.query(Q, k=3)
+    r1, r2 = dists[:, 1], dists[:, 2]
+    valid_first = (r1 > radius_floor) & np.isfinite(r1) & np.isfinite(r2)
+    ok = valid_first & (r2 > r1)
+    out["zero_or_unresolved_first_radius"] = int(
+        np.count_nonzero(~valid_first)
+    )
+    out["tied_positive_radii"] = int(
+        np.count_nonzero(valid_first & (r2 == r1))
+    )
+    out["valid_ratios"] = int(ok.sum())
+    if int(ok.sum()) < 15:
+        out["status"] = "NON_ESTIMABLE_INSUFFICIENT_RATIOS"
+        return out
+    mu = np.sort(r2[ok] / r1[ok])
+    log_mu = np.log(mu)
+    n_orig = len(mu)
+    n_keep = max(10, int(round((1.0 - trim) * n_orig)))
+    F = np.arange(1, n_keep + 1, dtype=float) / float(n_orig + 1)
+    x_reg = log_mu[:n_keep]
+    y_reg = -np.log(1.0 - F)
+    med = float(np.median(log_mu))
+    out["retained_ratios"] = n_keep
+    out["median_log_ratio"] = _fini_ou_none(med)
+    denom = float(np.sum(x_reg * x_reg))
+    if not math.isfinite(denom) or denom <= 1e-12:
+        out["status"] = "NON_ESTIMABLE_RATIO_CONCENTRATION"
+        return out
+    d = _fini_ou_none(float(np.sum(x_reg * y_reg)) / denom)
+    out["raw_regression"] = d
+    if d is None or d <= 0:
+        out["status"] = "NON_ESTIMABLE_REGRESSION"
+        return out
+    if d > 4 * m and med < math.log(2.0) / (4 * m):
+        out["status"] = "NON_ESTIMABLE_NEAR_REGULAR_AMBIENT_CONFLICT"
+        return out
+    out["status"] = "AVAILABLE_POINT"
+    out["value"] = d
+    return out
+
+def two_nn_points(P: np.ndarray, trim: float = 0.10) -> Optional[float]:
+    """TwoNN scalaire: compatibilité de signature, abstention si support incompatible."""
+    return two_nn_points_detail(P, trim)["value"]
+
+def two_nn_series(x: np.ndarray) -> Optional[float]:
+    """TwoNN sur série plongée (C3)."""
+    z = _zscore(x)
+    m, tau = _choose_embed_params(z, m_target=6)
+    mat, _ = takens_embedding(z, m, tau)
+    return two_nn_points(mat)
+
+def fisher_information_metric(
+    x: np.ndarray, bins: int = 16
+) -> Optional[float]:
+    """Information de Fisher discrète sur la densité empirique (sensibilité transitions)."""
+    z = _zscore(x)
+    if len(z) < 20:
+        return None
+    hist, _ = np.histogram(z, bins=bins, density=True)
+    p = hist / (hist.sum() if hist.sum() > 0 else 1.0)
+    sp = np.sqrt(p)
+    fim = 4.0 * float(np.sum(np.diff(sp) ** 2))
+    return _fini_ou_none(fim)
+
+def levina_bickel_cloud_detail(P: np.ndarray, k: int = 10) -> Dict[str, Any]:
+    """Levina–Bickel natif: rapports réels, support local qualifié.
+
+    Une égalité des rayons donne log(1)=0, jamais 1e-12 artificiel.
+    Les voisinages dont la moyenne logarithmique est indistinguable de zéro
+    sont écartés; si leur part atteint la moitié des voisinages éligibles,
+    la médiane n'est pas estimable. Ce garde numérique ne valide pas
+    l'hypothèse de densité locale continue.
+    La garde de conflit S47 refuse de qualifier une valeur brute >4m
+    corroborée par des rayons quasi équidistants (m = dimension ambiante).
+    Critère heuristique de validité du modèle local; ni borne universelle,
+    ni plafonnement de valeur, ni mesure de stabilité physique.
+    La garde du premier rayon suit l'étendue maximale coordonnée (64 eps),
+    indépendamment de l'unité de longueur. En cas d'échelle extrême, on
+    recentre et change d'un seul facteur global, sans standardiser les
+    variables ni modifier leur rapport d'échelle. Une étendue nulle ou
+    irréprésentable dans les données float64 impose l'abstention.
+    """
+    P = np.asarray(P, dtype=float)
+    n = len(P) if P.ndim else 0
+    result = {
+        "value": None,
+        "status": "NON_ESTIMABLE_INPUT",
+        "n_points": n,
+        "k": int(k),
+        "eligible_neighborhoods": 0,
+        "positive_log_neighborhoods": 0,
+        "degenerate_log_neighborhoods": 0,
+        "minimum_eligible": 10,
+        "minimum_positive": 5,
+        "require_strict_majority": True,
+        "log_tolerance_factor_eps": 64,
+        "radius_tolerance_factor_eps": 64,
+        "max_coordinate_span_raw": None,
+        "distance_coordinate_system": None,
+        "radius_floor_in_distance_units": None,
+    }
+    if (
+        P.ndim != 2
+        or P.shape[1] < 1
+        or k < 2
+        or n < max(20, k + 3)
+        or not np.all(np.isfinite(P))
+    ):
+        return result
+    with np.errstate(over="ignore", invalid="ignore"):
+        scale = float(np.max(np.ptp(P, axis=0)))
+    result["max_coordinate_span_raw"] = _fini_ou_none(scale)
+    if not math.isfinite(scale) or scale <= 0:
+        result["status"] = "NON_ESTIMABLE_COORDINATE_SPAN"
+        return result
+    # Évite les carrés sous-normaux ou non représentables; conserve les
+    # coordonnées et les égalités historiques en échelle usuelle.
+    if scale < 1e-100 or scale > 1e100:
+        Q = (P - P[0]) / scale
+        radius_floor = 64 * np.finfo(float).eps
+        result["distance_coordinate_system"] = (
+            "centered_global_span_normalized"
+        )
+    else:
+        Q = P
+        radius_floor = 64 * np.finfo(float).eps * scale
+        result["distance_coordinate_system"] = "raw"
+    result["radius_floor_in_distance_units"] = float(radius_floor)
+    kk = min(k, n - 2)
+    tree = cKDTree(Q)
+    dists, _ = tree.query(Q, k=kk + 1)
+    r = dists[:, 1:]
+    rk = r[:, -1:]
+    ok = (
+        (r[:, 0] > radius_floor)
+        & (rk[:, 0] > radius_floor)
+        & np.all(np.isfinite(r), axis=1)
+    )
+    result["eligible_neighborhoods"] = int(ok.sum())
+    if int(ok.sum()) < 10:
+        result["status"] = "NON_ESTIMABLE_FEW_ELIGIBLE"
+        return result
+    r_ok = r[ok, :-1]
+    rk_ok = rk[ok]
+    logs = np.log(rk_ok / r_ok)
+    inv_d = np.mean(logs, axis=1)
+    tol = (
+        64
+        * np.finfo(float).eps
+        * np.maximum(1.0, np.max(np.abs(logs), axis=1))
+    )
+    pos = np.isfinite(inv_d) & (inv_d > tol)
+    result["positive_log_neighborhoods"] = int(pos.sum())
+    result["degenerate_log_neighborhoods"] = int(len(inv_d) - pos.sum())
+    if int(pos.sum()) < 5:
+        result["status"] = "NON_ESTIMABLE_FEW_POSITIVE"
+        return result
+    if 2 * int(pos.sum()) <= len(inv_d):
+        result["status"] = "NON_ESTIMABLE_MAJORITY_DEGENERATE"
+        return result
+    raw = _fini_ou_none(float(np.median(1.0 / inv_d[pos])))
+    result["raw_dimension_before_model_guard"] = raw
+    m = int(P.shape[1])
+    med_inv = float(np.median(inv_d[pos]))
+    result["ambient_dimension"] = m
+    result["median_mean_log_ratio"] = _fini_ou_none(med_inv)
+    result["model_conflict_reference"] = 1.0 / (4.0 * m)
+    result["model_validation"] = "NOT_ESTABLISHED"
+    result["value"] = raw
+    if (
+        raw is not None
+        and raw > 4.0 * m
+        and med_inv < result["model_conflict_reference"]
+    ):
+        result["value"] = None
+        result["status"] = "NON_ESTIMABLE_NEAR_EQUIDISTANT_AMBIENT_CONFLICT"
+        return result
+    result["status"] = (
+        "AVAILABLE_POINT" if raw is not None else "NON_ESTIMABLE_NONFINITE"
+    )
+    return result
+
+def levina_bickel_cloud(P: np.ndarray, k: int = 10) -> Optional[float]:
+    """Compatibilité de l'API: estimation native ou None si non estimable."""
+    return levina_bickel_cloud_detail(P, k=k)["value"]
+
+def levina_bickel_series(x: np.ndarray, k: int = 10) -> Optional[float]:
+    """Levina-Bickel sur série plongée (C5)."""
+    z = _zscore(x)
+    m, tau = _choose_embed_params(z, m_target=8)
+    mat, _ = takens_embedding(z, m, tau)
+    return levina_bickel_cloud(mat, k=k)
+
+def pca95_nuage_detail(mat, variance_threshold=0.95):
+    """Compteur PCA de variance brute, sans standardisation par colonne.
+
+    La qualification ne restaure pas des décimales perdues lors de
+    l'acquisition ou de l'importation. Le rang est purement numérique.
+    L'écart au seuil peut être instable : on affiche ce diagnostic.
+    """
+    out = {
+        "value": None,
+        "status": "NON_ESTIMABLE_INPUT",
+        "normalization": None,
+        "represented_spread": None,
+        "max_ulp_relative_to_spread": None,
+        "rank_numerical": None,
+        "threshold_boundary_sensitive": None,
+        "n_points": None,
+        "ambient_dimension": None,
+        "active_coordinates": None,
+        "variance_threshold": None,
+        "interpretation": "DESCRIPTIVE_VARIANCE_ONLY",
+        "observation_resolution": "NOT_ESTABLISHED",
+    }
+    try:
+        mat = np.asarray(mat, dtype=float)
+        vt = float(variance_threshold)
+    except (TypeError, ValueError, OverflowError):
+        return out
+    if not np.isfinite(vt) or not 0 < vt <= 1:
+        out["status"] = "INVALID_VARIANCE_THRESHOLD"
+        return out
+    out["variance_threshold"] = vt
+    if mat.ndim == 2:
+        out["n_points"], out["ambient_dimension"] = map(int, mat.shape)
+    if (
+        mat.ndim != 2
+        or len(mat) < 10
+        or mat.shape[1] < 2
+        or not np.isfinite(mat).all()
+    ):
+        return out
+    # A constant column cannot inject fake variance via a rounded mean.
+    active = np.any(mat != mat[0], axis=0)
+    out["active_coordinates"] = int(active.sum())
+    if not np.any(active):
+        out["status"] = "NON_ESTIMABLE_CONSTANT_REPRESENTED"
+        return out
+    with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+        delta = mat - mat[0:1]
+        spread = float(np.max(np.abs(delta)))
+        magnitude = float(np.max(np.abs(mat)))
+        # Unlike np.spacing(max_float), nextafter toward zero is finite.
+        a = np.abs(mat[:, active])
+        ulp = float(np.max(a - np.nextafter(a, 0.0)))
+    if np.isfinite(spread) and spread > 0:
+        out["represented_spread"] = spread
+        out["max_ulp_relative_to_spread"] = float(ulp / spread)
+        # Ordinary historical arithmetic (including all routine zscore
+        # series): preserve previous exact integer result when safe.
+        safe = 1e-3 <= spread <= 1e100 and magnitude <= 1024.0 * spread
+        if safe:
+            mc = mat - np.mean(mat, axis=0, keepdims=True)
+            # Exact constant columns: explicitly enforce no variation only
+            # if historical mean subtraction would create numerical noise.
+            mc[:, ~active] = 0.0
+            out["normalization"] = "RAW_ORDINARY"
+        else:
+            with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+                Q = delta / spread
+            mc = Q - np.mean(Q, axis=0, keepdims=True)
+            out["normalization"] = "FIRST_ROW_DIFFERENCE_GLOBAL_SCALE"
+    elif not np.isfinite(spread) and magnitude > 0 and np.isfinite(magnitude):
+        # At least one represented subtraction would overflow. A single
+        # scalar division preserves relative weights of representable axes.
+        # Very small axes may disappear relative to a dominant extreme;
+        # this is a finite numerical support limitation, not reconstruction.
+        with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+            Q = mat / magnitude
+        Q = Q - Q[0:1]
+        mc = Q - np.mean(Q, axis=0, keepdims=True)
+        out["normalization"] = "GLOBAL_MAX_BEFORE_DIFFERENCE"
+    else:
+        out["status"] = "NON_ESTIMABLE_SPAN"
+        return out
+    if not np.isfinite(mc).all():
+        out["status"] = "NON_ESTIMABLE_NORMALIZED_COORDINATES"
+        return out
+    try:
+        if out["normalization"] == "RAW_ORDINARY":
+            # Preserve historical LAPACK entry point (vectors computed).
+            _, s, _ = np.linalg.svd(mc, full_matrices=False)
+        else:
+            s = np.linalg.svd(mc, full_matrices=False, compute_uv=False)
+    except np.linalg.LinAlgError:
+        out["status"] = "NON_ESTIMABLE_SVD"
+        return out
+    if not len(s) or not np.isfinite(s).all() or s[0] <= 0:
+        out["status"] = "NON_ESTIMABLE_SPECTRUM"
+        return out
+    # RAW_ORDINARY is bounded on purpose, so s*s remains safely in range.
+    # Nonordinary coordinates are also globally scaled to O(1).
+    ev = s * s
+    tot = float(ev.sum())
+    if not np.isfinite(tot) or tot <= 0:
+        out["status"] = "NON_ESTIMABLE_ENERGY"
+        return out
+    cum = np.cumsum(ev) / tot
+    # Correct floating roundoff at threshold=1; never return > len(s).
+    cum = np.minimum(cum, 1.0)
+    cum[-1] = 1.0
+    idx = int(np.searchsorted(cum, vt))
+    out["value"] = float(idx + 1)
+    out["rank_numerical"] = int(
+        np.count_nonzero((s / s[0]) > max(mc.shape) * np.finfo(float).eps)
+    )
+    if vt < 1:
+        out["threshold_boundary_sensitive"] = bool(
+            np.min(np.abs(cum - vt))
+            <= 128 * np.finfo(float).eps * max(mc.shape)
+        )
+    else:
+        out["threshold_boundary_sensitive"] = True
+    out["status"] = "AVAILABLE_DESCRIPTIVE"
+    return out
+
+def pca_intrinsic_95(
+    P_or_x: np.ndarray, variance_threshold: float = 0.95
+) -> Optional[float]:
+    """Nombre de composantes PCA expliquant le seuil de variance (brute).
+
+    Préserve la préparation historique des séries; qualifie les nuages
+    directement, dont les amplitudes extrêmes et les constantes représentées.
+    """
+    try:
+        arr = np.asarray(P_or_x, dtype=float)
+        if arr.ndim == 1:
+            if len(arr) < 10 or not np.isfinite(arr).all():
+                return None
+            z = _zscore(arr)
+            m, tau = _choose_embed_params(z, m_target=8)
+            mat, _ = takens_embedding(z, m, tau)
+        else:
+            mat = arr
+    except (TypeError, ValueError, OverflowError, FloatingPointError):
+        return None
+    return pca95_nuage_detail(mat, variance_threshold)["value"]
+
+def local_pca_dimension(
+    x: np.ndarray, k: int = 24, n_centers: int = 30
+) -> Optional[float]:
+    """Dimension locale PCA médiane sur des voisinages de l'espace des phases."""
+    z = _zscore(x)
+    m, tau = _choose_embed_params(z, m_target=8)
+    mat, _ = takens_embedding(z, m, tau)
+    n = len(mat)
+    if n < max(40, k + 2):
+        return None
+    kk = min(k, n - 1)
+    tree = cKDTree(mat)
+    centers = np.linspace(0, n - 1, min(n_centers, n)).astype(int)
+    dims = []
+    for c in centers:
+        _, idx = tree.query(mat[c], k=kk)
+        loc = mat[idx]
+        loc = loc - loc.mean(axis=0, keepdims=True)
+        _, s, _ = np.linalg.svd(loc, full_matrices=False)
+        ev = s * s
+        tot = float(ev.sum())
+        if tot > 1e-12:
+            dims.append(int(np.searchsorted(np.cumsum(ev) / tot, 0.95) + 1))
+    return _fini_ou_none(np.median(dims)) if dims else None
+
+def graph_cluster_dimension(
+    x: np.ndarray, max_points: int = 180
+) -> Optional[float]:
+    """Dimension de graphe par croissance de voisinage topologique (cluster-growing)."""
+    z = _zscore(x)
+    m, tau = _choose_embed_params(z, m_target=6)
+    mat, _ = takens_embedding(z, m, tau)
+    if len(mat) < 30:
+        return None
+    if len(mat) > max_points:
+        mat = mat[np.linspace(0, len(mat) - 1, max_points).astype(int)]
+    tree = cKDTree(mat)
+    dists, _ = tree.query(mat, k=min(8, len(mat) - 1))
+    r_ref = float(np.median(dists[:, 1:]) * 1.6)
+    if r_ref <= 1e-12:
+        return None
+    # BFS sur le graphe géométrique à rayon r_ref depuis quelques sources
+    from collections import deque
+
+    adj = [tree.query_ball_point(mat[i], r_ref) for i in range(len(mat))]
+    sources = np.linspace(0, len(mat) - 1, min(10, len(mat))).astype(int)
+    slopes = []
+    for s in sources:
+        dist = {int(s): 0}
+        q = deque([int(s)])
+        while q:
+            u = q.popleft()
+            if dist[u] >= 6:
+                continue
+            for v in adj[u]:
+                if v not in dist:
+                    dist[v] = dist[u] + 1
+                    q.append(v)
+        shells = [sum(1 for d in dist.values() if d <= h) for h in range(1, 6)]
+        hs = [h for h, c in zip(range(1, 6), shells) if c > 1]
+        cs = [c for c in shells if c > 1]
+        if len(hs) >= 3:
+            slopes.append(float(np.polyfit(np.log(hs), np.log(cs), 1)[0]))
+    return _fini_ou_none(np.median(slopes)) if slopes else None
+
+def mfa_dimension(x: np.ndarray, n_clusters: int = 3) -> Optional[float]:
+    """Dimension par mixture de sous-espaces locaux (MFA simplifié par k-means 1D/phase)."""
+    z = _zscore(x)
+    m, tau = _choose_embed_params(z, m_target=6)
+    mat, _ = takens_embedding(z, m, tau)
+    n = len(mat)
+    if n < 45:
+        return None
+    # Partition déterministe par quantiles de la première composante principale
+    mc = mat - mat.mean(axis=0, keepdims=True)
+    _, _, vt = np.linalg.svd(mc, full_matrices=False)
+    proj = mc @ vt[0]
+    qs = np.quantile(proj, np.linspace(0.0, 1.0, n_clusters + 1))
+    dims = []
+    for i in range(n_clusters):
+        if i < n_clusters - 1:
+            sel = (proj >= qs[i]) & (proj < qs[i + 1])
+        else:
+            sel = (proj >= qs[i]) & (proj <= qs[i + 1])
+        sub = mc[sel]
+        if len(sub) < 10:
+            continue
+        sub = sub - sub.mean(axis=0, keepdims=True)
+        _, s, _ = np.linalg.svd(sub, full_matrices=False)
+        ev = s * s
+        tot = float(ev.sum())
+        if tot > 1e-12:
+            dims.append(float(np.searchsorted(np.cumsum(ev) / tot, 0.95) + 1))
+    return _fini_ou_none(np.median(dims)) if dims else None
+
+def lz76_complexity(x: np.ndarray) -> Optional[float]:
+    """Complexité Lempel-Ziv 76 normalisée (témoin algorithmique NON dimensionnel)."""
+    if len(x) < 16:
+        return None
+    med = float(np.median(x))
+    s = "".join("1" if v >= med else "0" for v in x)
+    n = len(s)
+    i, k, l = 0, 1, 1
+    c = 1
+    k_max = 1
+    while True:
+        if s[i + k - 1] == s[l + k - 1]:
+            k += 1
+            if l + k > n:
+                c += 1
+                break
+        else:
+            if k > k_max:
+                k_max = k
+            i += 1
+            if i == l:
+                c += 1
+                l += k_max
+                if l + 1 > n:
+                    break
+                i = 0
+                k = 1
+                k_max = 1
+            else:
+                k = 1
+    norm = c * math.log2(n) / n
+    return _fini_ou_none(norm)
+
+def spectral_beta_detail(
+    x: np.ndarray, r2_min: float = 0.50
+) -> Dict[str, Any]:
+    """Analyse spectrale enrichie V2.1.0 : pente beta, R² log-log, diagnostic de régime.
+
+    Préserve explicitement la valeur brute `(5 - beta)/2` comme information
+    diagnostique non physique (`spectral_dimension_brute_info`), mais ne renseigne
+    `spectral_dimension_physique` que lorsque le modèle fBm/power-law est valide
+    (1.0 <= beta <= 3.0 et R² >= r2_min).
+    """
+    n = len(x)
+    if n < 32:
+        return {
+            "beta": None,
+            "r2_loglog": None,
+            "powerlaw_applicable": False,
+            "regime_spectral": "non_estimable",
+            "spectral_dimension_physique": None,
+            "spectral_dimension_brute_info": None,
+            "n_points_fit": 0,
+        }
+    z = _zscore(x)
+    freqs, psd = sp_signal.periodogram(z, detrend="linear", window="hann")
+    f_lo = freqs[1] if len(freqs) > 1 else 0.0
+    f_hi = 0.45 * float(np.max(freqs))
+    mask = (freqs >= max(f_lo, 1e-12)) & (freqs <= f_hi) & (psd > 1e-15)
+    if int(mask.sum()) < 8:
+        return {
+            "beta": None,
+            "r2_loglog": None,
+            "powerlaw_applicable": False,
+            "regime_spectral": "non_estimable",
+            "spectral_dimension_physique": None,
+            "spectral_dimension_brute_info": None,
+            "n_points_fit": int(mask.sum()),
+        }
+    lf = np.log10(freqs[mask])
+    lp = np.log10(psd[mask])
+    # Fit global d'abord ; si dynamique spectrale très raide (> 1e5), restreindre à la bande active
+    # au-dessus du plancher de bruit haute fréquence (médiane du dernier quintile).
+    n_q = max(4, len(lp) // 5)
+    noise_floor = float(np.median(lp[-n_q:]))
+    active = lp >= (noise_floor + 0.5)
+    if float(np.max(lp) - noise_floor) > 5.0 and int(active.sum()) >= 8:
+        lf_fit, lp_fit = lf[active], lp[active]
+    else:
+        lf_fit, lp_fit = lf, lp
+
+    slope, intercept = np.polyfit(lf_fit, lp_fit, 1)
+    pred = slope * lf_fit + intercept
+    ss_res = float(np.sum((lp_fit - pred) ** 2))
+    ss_tot = float(np.sum((lp_fit - float(np.mean(lp_fit))) ** 2))
+    r2 = 1.0 - ss_res / ss_tot if ss_tot > 1e-12 else 0.0
+    beta = _fini_ou_none(-slope)
+    raw_ds = _fini_ou_none((5.0 - beta) / 2.0) if beta is not None else None
+
+    if beta is None:
+        regime = "non_estimable"
+        applicable = False
+    elif abs(beta) <= 0.35 and r2 < 0.25:
+        regime = "bruit_plat"
+        applicable = False
+    elif beta > 3.0:
+        regime = "lisse_exponentiel_ou_periodique"
+        applicable = False
+    elif beta < 1.0:
+        regime = "stationnaire_ou_bruit_colore_faible"
+        applicable = False
+    elif r2 < r2_min:
+        regime = "non_powerlaw_r2_faible"
+        applicable = False
+    else:
+        regime = "powerlaw_fbm"
+        applicable = True
+
+    ds_phys = raw_ds if applicable else None
+    return {
+        "beta": beta,
+        "r2_loglog": _fini_ou_none(r2),
+        "powerlaw_applicable": bool(applicable),
+        "regime_spectral": regime,
+        "spectral_dimension_physique": ds_phys,
+        "spectral_dimension_brute_info": raw_ds,
+        "n_points_fit": int(len(lf_fit)),
+    }
+
+def hurst_rs_raw(x: np.ndarray) -> Optional[float]:
+    """Exposant de Hurst par analyse R/S classique (témoin ; biaisé haut sur fBm intégré)."""
+    n = len(x)
+    if n < 40:
+        return None
+    u = _etendue_unite_resolue(x, 40)
+    if u is None:
+        return None
+    wins = np.unique(np.geomspace(8, max(16, n // 2), 10).astype(int))
+    lw, lrs = [], []
+    for w in wins:
+        n_seg = n // w
+        if n_seg < 2:
+            continue
+        vals = []
+        for s in range(n_seg):
+            seg = _etendue_unite_resolue(u[s * w : (s + 1) * w], w)
+            if seg is None:
+                continue
+            sd = float(np.std(seg, ddof=0))
+            if sd <= 0.0:
+                continue
+            y = np.cumsum(seg - float(np.mean(seg)))
+            r = float(np.max(y) - np.min(y))
+            vals.append(r / sd)
+        if vals:
+            m = float(np.mean(vals))
+            if m > 0 and math.isfinite(m):
+                lw.append(math.log(w))
+                lrs.append(math.log(m))
+    if len(lw) < 3:
+        return None
+    return _fini_ou_none(np.polyfit(lw, lrs, 1)[0])
+
+def hurst_exponent(x: np.ndarray) -> Optional[float]:
+    """Exposant de Hurst corrigé V2.1.0 via DFA-1 (sans le biais R/S sur fBm intégré).
+
+    - alpha <= 1 (bruit fractionnaire fGn) -> H = alpha
+    - alpha > 1  (mouvement brownien fBm)  -> H = alpha - 1
+    """
+    a = dfa_alpha(x)
+    if a is None:
+        return hurst_rs_raw(x)
+    h = a if a <= 1.0 else (a - 1.0)
+    return _fini_ou_none(max(0.01, min(0.99, h)))
+
+def sample_entropy(
+    x: np.ndarray, m: int = 2, r_factor: float = 0.2, max_len: int = 400
+) -> Optional[float]:
+    """Entropie d'échantillon (SampleEn) vectorisée et déterministe."""
+    z = _zscore(x)
+    if len(z) > max_len:
+        z = z[:max_len]
+    n = len(z)
+    if n < m + 10:
+        return None
+    r = r_factor * float(np.std(z, ddof=0))
+    if r <= 1e-12:
+        return 0.0
+
+    def _count(dim: int) -> int:
+        emb = np.column_stack([z[i : n - dim + i + 1] for i in range(dim)])
+        # Distance Chebyshev via cKDTree
+        tree = cKDTree(emb)
+        pairs = tree.query_pairs(r, p=np.inf)
+        return len(pairs)
+
+    B = _count(m)
+    A = _count(m + 1)
+    if B == 0 or A == 0:
+        return None
+    return _fini_ou_none(-math.log(A / B))
+
+def max_lyapunov(x: np.ndarray, max_step: int = 15) -> Optional[float]:
+    """Pente locale descriptive des log-distances par échantillon. Primitive historique;
+    aucune certification de Lyapunov asymptotique. Pour résolution, continuité et
+    support explicites, utiliser s57_qualified_growth (opt-in)."""
+    z = _zscore(x)
+    m, tau = _choose_embed_params(z, m_target=5)
+    mat, starts = takens_embedding(z, m, tau)
+    n = len(mat)
+    if n < 50:
+        return None
+    theiler = max(1, int(round(tau * m * THEILER_FACTOR_DEFAULT)))
+    if n - max_step <= theiler + 10:
+        return None
+    # Limiter pour garder un temps rapide et stable
+    limit = min(n - max_step, 350)
+    sub = mat[:limit]
+    tree = cKDTree(sub)
+    nn_idx = np.full(limit, -1, dtype=int)
+    k_q = min(limit, max(20, 2 * theiler + 5))
+    _, idxs = tree.query(sub, k=k_q)
+    for i in range(limit):
+        for j in idxs[i]:
+            if abs(int(starts[j]) - int(starts[i])) > theiler:
+                nn_idx[i] = int(j)
+                break
+    valid = np.flatnonzero(nn_idx >= 0)
+    if len(valid) < 15:
+        return None
+    divs = []
+    steps = []
+    for k in range(1, max_step + 1):
+        d = np.linalg.norm(mat[valid + k] - mat[nn_idx[valid] + k], axis=1)
+        pos = d[d > 1e-12]
+        if len(pos) >= 10:
+            divs.append(float(np.mean(np.log(pos))))
+            steps.append(float(k))
+    if len(steps) < 4:
+        return None
+    return _fini_ou_none(np.polyfit(steps, divs, 1)[0])
+
+def multifractal_spectrum(
+    x: np.ndarray,
+) -> Tuple[Optional[float], Optional[float]]:
+    """Largeur multifractale Delta_alpha et f_max via MFDFA simplifié."""
+    n = len(x)
+    if n < 64:
+        return None, None
+    u = _etendue_unite_resolue(x, 64)
+    if u is None:
+        return None, None
+    y = np.cumsum(u - float(np.mean(u)))
+    qs = np.array([-3.0, -2.0, -1.0, 1.0, 2.0, 3.0])
+    wins = np.unique(np.geomspace(8, max(16, n // 4), 8).astype(int))
+    wins = wins[wins >= 6]
+    if len(wins) < 3:
+        return None, None
+    hq = []
+    q_ok = []
+    for q in qs:
+        lw, lf = [], []
+        for w in wins:
+            ns = n // w
+            if ns < 2:
+                continue
+            t = np.arange(w, dtype=float)
+            tc = t - t.mean()
+            denom = float(np.sum(tc * tc))
+            vars_s = []
+            for s in range(ns):
+                seg = y[s * w : (s + 1) * w]
+                sc = seg - seg.mean()
+                sl = float(np.sum(tc * sc)) / denom
+                resid = sc - sl * tc
+                v = float(np.mean(resid * resid))
+                rms_floor = (
+                    64.0
+                    * np.finfo(float).eps
+                    * max(1.0, float(np.max(np.abs(seg))))
+                )
+                if math.isfinite(v) and v > rms_floor * rms_floor:
+                    vars_s.append(v)
+            if len(vars_s) < 2:
+                continue
+            va = np.asarray(vars_s)
+            fq = float(np.mean(va ** (q / 2.0)) ** (1.0 / q))
+            if fq > 0 and math.isfinite(fq):
+                lw.append(math.log(w))
+                lf.append(math.log(fq))
+        if len(lw) >= 3:
+            hq.append(float(np.polyfit(lw, lf, 1)[0]))
+            q_ok.append(float(q))
+    if len(hq) < 4:
+        return None, None
+    qa = np.asarray(q_ok)
+    ha = np.asarray(hq)
+    tau_q = qa * ha - 1.0
+    alpha = np.gradient(tau_q, qa)
+    f_alpha = qa * alpha - tau_q
+    delta_alpha = float(np.max(alpha) - np.min(alpha))
+    f_max = float(np.max(f_alpha))
+    return _fini_ou_none(max(0.0, delta_alpha)), _fini_ou_none(f_max)
+
+CHAMPS_BATTERIE_PAR_GROUPE = {
+    'rugosite': (
+        'Higuchi',
+        'Katz',
+        'Petrosian',
+        'Sevcik',
+        'BoxCounting',
+        'DFA_Dim',
+        'PermutationEntropy',
+    ),
+    'transition': (
+        'CorrelationD2',
+        'InformationD1',
+        'TwoNN',
+        'VisibilityGraph',
+        'FisherInfo',
+    ),
+    'complexite': (
+        'LevinaBickel',
+        'PCAIntrinsic95',
+        'LocalPCA',
+        'GraphDimension',
+        'MFA_Dim',
+        'LZ76_Witness',
+    ),
+    'chaos': (
+        'SpectralBeta',
+        'SpectralR2',
+        'SpectralDimension',
+        'SpectralDimensionBruteInfo',
+        'SpectralRegime',
+        'Hurst',
+        'HurstRS_Raw',
+        'SampleEn',
+        'MaxLyapunov',
+        'MultifractalDeltaAlpha',
+        'SingularityFmax',
+    ),
+}
+
+def batterie_champs(
+    x: np.ndarray, d2_method: str = "A2"
+) -> Dict[str, Optional[float]]:
+    """Batterie complète d'estimateurs alignés sur les 4 classes de TLog.txt."""
+
+    def _safe(fn: Callable[[], Optional[float]]) -> Optional[float]:
+        try:
+            return _fini_ou_none(fn())
+        except Exception:
+            return None
+
+    sp_det = spectral_beta_detail(x)
+    da, fmax = multifractal_spectrum(x)
+    return {
+        # Champs C2 saturation-rugosité
+        "Higuchi": _safe(lambda: higuchi_fd(x)),
+        "Katz": _safe(lambda: katz_fd(x)),
+        "Petrosian": _safe(lambda: petrosian_fd(x)),
+        "Sevcik": _safe(lambda: sevcik_fd(x)),
+        "BoxCounting": _safe(lambda: box_counting_fd(x)),
+        "DFA_Dim": _safe(lambda: dfa_dimension(x)),
+        "PermutationEntropy": _safe(lambda: permutation_entropy(x)),
+        # Champs C3 criticité-transition
+        "CorrelationD2": _safe(lambda: correlation_d2(x, method=d2_method)),
+        "InformationD1": _safe(lambda: information_d1(x)),
+        "TwoNN": _safe(lambda: two_nn_series(x)),
+        "VisibilityGraph": _safe(lambda: visibility_graph_dimension(x)),
+        "FisherInfo": _safe(lambda: fisher_information_metric(x)),
+        # Champs C5 dynamique-complexité (sous-familles homogènes exposées séparément)
+        "LevinaBickel": _safe(lambda: levina_bickel_series(x)),
+        "PCAIntrinsic95": _safe(lambda: pca_intrinsic_95(x)),
+        "LocalPCA": _safe(lambda: local_pca_dimension(x)),
+        "GraphDimension": _safe(lambda: graph_cluster_dimension(x)),
+        "MFA_Dim": _safe(lambda: mfa_dimension(x)),
+        "LZ76_Witness": _safe(lambda: lz76_complexity(x)),
+        # Champs C6 chaos
+        "SpectralBeta": sp_det["beta"],
+        "SpectralR2": sp_det["r2_loglog"],
+        "SpectralDimension": sp_det["spectral_dimension_physique"],
+        "SpectralDimensionBruteInfo": sp_det["spectral_dimension_brute_info"],
+        "SpectralRegime": sp_det["regime_spectral"],
+        "Hurst": _safe(lambda: hurst_exponent(x)),
+        "HurstRS_Raw": _safe(lambda: hurst_rs_raw(x)),
+        "SampleEn": _safe(lambda: sample_entropy(x)),
+        "MaxLyapunov": _safe(lambda: max_lyapunov(x)),
+        "MultifractalDeltaAlpha": da,
+        "SingularityFmax": fmax,
+    }
+# Nulls C7/C8, primitives — IAAFT, séries nulles, rang contre nul.
+
+def iaaft(
+    x: np.ndarray, rng: np.random.Generator, max_iter: int = 100
+) -> np.ndarray:
+    """Surrogate IAAFT : marginales exactes par rang, spectre approximatif."""
+    n = len(x)
+    x_sorted = np.sort(x)
+    amp_ref = np.abs(np.fft.rfft(x))
+    y = rng.permutation(x)
+    for _ in range(max_iter):
+        y_fft = np.fft.rfft(y)
+        phase = np.angle(y_fft)
+        z = np.fft.irfft(amp_ref * np.exp(1j * phase), n=n)
+        order = np.argsort(z)
+        y_new = np.empty_like(x_sorted)
+        y_new[order] = x_sorted
+        converged = np.array_equal(y_new, y)
+        y = y_new
+        if converged:
+            break
+    return y
+
+NULLS_DEFAUT = ("blanc", "fbm_h05", "iaaft", "permutation")
+
+RANG_NUL_Z_STD_MIN_ABS = 1e-8
+
+RANG_NUL_Z_STD_MIN_REL = 1e-8
+
+def serie_nulle(x, kind, rng):
+    """Un tirage nul explicite, même taille que x.
+
+    blanc : gaussien même moyenne et écart-type que x.
+    fbm_h05 : mouvement brownien (fBm H=0,5), renormalisé même moyenne
+    et écart-type que x.
+    iaaft : même distribution exacte et amplitudes spectrales que x.
+    permutation : mêmes valeurs, ordre détruit.
+    """
+    x = np.asarray(x, dtype=float).ravel()
+    n = len(x)
+    mu, sd = float(np.mean(x)), float(np.std(x))
+    if kind == "blanc":
+        return rng.normal(mu, sd if sd > 0 else 1.0, n)
+    if kind == "fbm_h05":
+        y = np.cumsum(rng.normal(0.0, 1.0, n))
+        sy = float(np.std(y))
+        if sy <= 0:
+            return np.full(n, mu)
+        return mu + (y - np.mean(y)) * (sd if sd > 0 else 1.0) / sy
+    if kind == "iaaft":
+        return surrogat_iaaft_residus(x[:, None], rng)[:, 0]
+    if kind == "permutation":
+        return rng.permutation(x)
+    raise ValueError("nul C5 inconnu : %r" % (kind,))
+
+def _rang_contre_nul(real, null_vals):
+    """Rang/percentile du réel contre ses nulls, qualification, z gardé."""
+    vals = [float(v) for v in null_vals
+            if isinstance(v, (int, float)) and np.isfinite(v)]
+    if real is None or not np.isfinite(real) or not vals:
+        return {"reel": real if real is None else float(real),
+                "mediane_nuls": None, "n_nuls_valides": len(vals),
+                "percentile_contre_nul": None, "z_contre_nul": None,
+                "qualification": "non_evaluable"}
+    arr = np.asarray(vals, dtype=float)
+    pct = float(np.mean(arr < real) + 0.5 * np.mean(arr == real))
+    med = float(np.median(arr))
+    sd = float(np.std(arr))
+    seuil = RANG_NUL_Z_STD_MIN_ABS + RANG_NUL_Z_STD_MIN_REL * abs(med)
+    z = float((real - med) / sd) if sd > seuil else None
+    # hors nul : plus extrême que tous les tirages, des deux côtés
+    if pct <= 0.0 or pct >= 1.0:
+        qual = "hors_nul"
+    elif pct <= 1.0 / (len(vals) + 1) or pct >= len(vals) / (len(vals) + 1):
+        qual = "bord_du_nul"
+    else:
+        qual = "dans_le_nul"
+    return {"reel": float(real), "mediane_nuls": med,
+            "n_nuls_valides": len(vals),
+            "percentile_contre_nul": pct, "z_contre_nul": z,
+            "qualification": qual}
+# Axe multi-flux, seuils maxsep/local — scan, hygiène, verdict permutation, chargement tableau.
+
+def _validate_axe_aggregation(aggregation: str, topk: int) -> int:
+    """Valide agrégation et topk de l'axe."""
+    if aggregation not in AXE_AGGREGATIONS:
+        raise ValueError(
+            f"aggregation invalide : {aggregation!r} (attendu {AXE_AGGREGATIONS})"
+        )
+    k = int(topk)
+    if k < 1:
+        raise ValueError(f"topk doit être >= 1, reçu {topk!r}")
+    return k
+
+def _aggregate_abs_d(
+    abs_d: np.ndarray, aggregation: str = "mean", topk: int = AXE_TOPK_DEFAULT
+) -> np.ndarray:
+    """Agrège |d| sur le dernier axe. 'mean' = historique ; 'topk' = moyenne des k plus grands |d|."""
+    k = _validate_axe_aggregation(aggregation, topk)
+    a = np.asarray(abs_d, dtype=float)
+    if a.shape[-1] == 0:
+        return np.zeros(a.shape[:-1], dtype=float)
+    if aggregation == "mean":
+        return np.mean(a, axis=-1)
+    k = min(k, a.shape[-1])
+    if k == a.shape[-1]:
+        return np.mean(a, axis=-1)
+    part = np.partition(a, a.shape[-1] - k, axis=-1)[..., a.shape[-1] - k :]
+    return np.mean(part, axis=-1)
+
+def _control_grid_diagnostics(cs_sorted: np.ndarray) -> Dict[str, Any]:
+    """Diagnostic de grille du contrôle trié : ties, espacements, densité locale.
+
+    density_ratio approxime max/min de la densité locale pour une grille de
+    valeurs uniques (densité ~ 1/espacement). Le flag ne se déclenche que
+    pour une grille quasi continue (>=20 valeurs uniques) : un contrôle
+    discret poolé relève du tie-safe, pas de la densité.
+    """
+    cs = np.asarray(cs_sorted, dtype=float)
+    n = int(len(cs))
+    if n == 0:
+        return {
+            "n": 0,
+            "n_unique": 0,
+            "tie_max_frac": 0.0,
+            "spacing_min": None,
+            "spacing_median": None,
+            "spacing_max": None,
+            "spacing_ratio": None,
+            "density_ratio": None,
+            "density_flag": False,
+            "control_range": None,
+        }
+    uniq, counts = np.unique(cs, return_counts=True)
+    spacings = np.diff(uniq)
+    spacings = spacings[spacings > 0]
+    if len(spacings):
+        s_min = float(np.min(spacings))
+        s_med = float(np.median(spacings))
+        s_max = float(np.max(spacings))
+        ratio = float(s_max / s_min) if s_min > 0 else None
+    else:
+        s_min = s_med = s_max = None
+        ratio = None
+    return {
+        "n": n,
+        "n_unique": int(len(uniq)),
+        "tie_max_frac": float(np.max(counts) / n) if n else 0.0,
+        "tie_frac_rows_in_repeated": (
+            float(np.sum(counts[counts > 1]) / n) if n else 0.0
+        ),
+        "spacing_min": s_min,
+        "spacing_median": s_med,
+        "spacing_max": s_max,
+        "spacing_ratio": ratio,
+        "density_ratio": ratio,
+        "density_flag": bool(
+            len(uniq) >= 20
+            and ratio is not None
+            and ratio > AXE_DENSITY_RATIO_FLAG
+        ),
+        "control_range": float(uniq[-1] - uniq[0]) if len(uniq) else None,
+        "control_min": float(uniq[0]) if len(uniq) else None,
+        "control_max": float(uniq[-1]) if len(uniq) else None,
+    }
+
+def _inverse_density_weights(
+    cs_sorted: np.ndarray, cap: float = AXE_WEIGHT_CAP_DEFAULT
+) -> Tuple[np.ndarray, Dict[str, Any]]:
+    """Poids inverse-densité : chaque valeur unique représente son intervalle
+    de Voronoï en contrôle, partagé entre ses occurrences. Moyenne des poids
+    normalisée à 1, cap pour éviter qu'un point isolé en queue domine."""
+    cs = np.asarray(cs_sorted, dtype=float)
+    n = len(cs)
+    if n == 0:
+        return np.zeros(0), {
+            "weight_min": None,
+            "weight_max": None,
+            "weight_cap_frac": 0.0,
+        }
+    uniq, inverse, counts = np.unique(
+        cs, return_inverse=True, return_counts=True
+    )
+    if len(uniq) < 2:
+        return np.ones(n), {
+            "weight_min": 1.0,
+            "weight_max": 1.0,
+            "weight_cap_frac": 0.0,
+        }
+    edges = np.empty(len(uniq) + 1, dtype=float)
+    edges[1:-1] = 0.5 * (uniq[:-1] + uniq[1:])
+    edges[0] = uniq[0] - 0.5 * (uniq[1] - uniq[0])
+    edges[-1] = uniq[-1] + 0.5 * (uniq[-1] - uniq[-2])
+    widths = np.diff(edges)
+    w = (widths / counts)[inverse]
+    w = w / np.mean(w)
+    cap_frac = 0.0
+    if cap is not None and np.isfinite(cap) and cap > 0:
+        cap_frac = float(np.mean(w > cap))
+        w = np.minimum(w, float(cap))
+        w = w / np.mean(w)
+    return w, {
+        "weight_min": float(np.min(w)),
+        "weight_max": float(np.max(w)),
+        "weight_median": float(np.median(w)),
+        "weight_cap": float(cap) if cap else None,
+        "weight_cap_frac": cap_frac,
+    }
+
+def _uniformize_flux(
+    fs_sorted: np.ndarray, cs_sorted: np.ndarray, n_grid: Optional[int] = None
+) -> Tuple[np.ndarray, np.ndarray]:
+    """Uniformisation explicite : moyenne par valeur unique puis interpolation
+    linéaire de chaque flux sur une grille régulière du contrôle."""
+    uniq, inverse, counts = np.unique(
+        cs_sorted, return_inverse=True, return_counts=True
+    )
+    if len(uniq) < 2:
+        return fs_sorted.copy(), cs_sorted.copy()
+    agg = np.zeros((len(uniq), fs_sorted.shape[1]), dtype=float)
+    np.add.at(agg, inverse, fs_sorted)
+    agg = agg / counts[:, None]
+    ng = int(n_grid) if n_grid else int(len(uniq))
+    ng = max(10, ng)
+    grid = np.linspace(float(uniq[0]), float(uniq[-1]), ng)
+    out = (
+        np.column_stack(
+            [np.interp(grid, uniq, agg[:, j]) for j in range(agg.shape[1])]
+        )
+        if agg.shape[1]
+        else np.zeros((ng, 0))
+    )
+    return out, grid
+
+def _admissible_splits(
+    cs_sorted: np.ndarray, lo: int, hi: int, tie_safe: bool = True
+) -> np.ndarray:
+    """Seuils admissibles. Tie-safe : jamais entre deux lignes de même valeur
+    de contrôle (un seuil au milieu d'un tie sépare des lignes identiques en
+    contrôle selon l'ordre arbitraire du tri)."""
+    n = len(cs_sorted)
+    lo = max(1, int(lo))
+    hi = min(n - 1, int(hi))
+    if hi < lo:
+        return np.zeros(0, dtype=int)
+    splits = np.arange(lo, hi + 1, dtype=int)
+    if tie_safe:
+        left = cs_sorted[splits - 1]
+        right = cs_sorted[splits]
+        tol = 1e-12 * np.maximum(1.0, np.abs(right))
+        splits = splits[right > left + tol]
+    return splits
+
+def _profile_metrics(
+    profile_control: Sequence[float],
+    profile_scores: Sequence[float],
+    best_pos: int,
+) -> Dict[str, Any]:
+    """Largeurs plateau contiguës autour du pic + chute à ±0.05 en contrôle."""
+    pc = np.asarray(profile_control, dtype=float)
+    ps = np.asarray(profile_scores, dtype=float)
+    if len(pc) == 0 or len(ps) == 0 or not (0 <= best_pos < len(ps)):
+        return {
+            "width90": None,
+            "width95": None,
+            "width99": None,
+            "drop_pm_0p05": None,
+            "drop_pm_0p05_rel": None,
+            "plateau_flag": False,
+        }
+    peak = float(ps[best_pos])
+    t0 = float(pc[best_pos])
+    out: Dict[str, Any] = {"peak_score": peak, "profile_n": int(len(ps))}
+    for frac in (0.90, 0.95, 0.99):
+        thr = frac * peak
+        a = best_pos
+        while a > 0 and ps[a - 1] >= thr:
+            a -= 1
+        b = best_pos
+        while b < len(ps) - 1 and ps[b + 1] >= thr:
+            b += 1
+        key = f"width{int(frac * 100)}"
+        out[key] = float(pc[b] - pc[a])
+        out[key + "_lo"] = float(pc[a])
+        out[key + "_hi"] = float(pc[b])
+        above = pc[ps >= thr]
+        out[key + "_global"] = (
+            float(np.max(above) - np.min(above)) if len(above) else None
+        )
+    # chute à ±0.05 (unités du contrôle), interpolation du profil évalué
+    order = np.argsort(pc, kind="mergesort")
+    lo_v = float(np.interp(t0 - 0.05, pc[order], ps[order]))
+    hi_v = float(np.interp(t0 + 0.05, pc[order], ps[order]))
+    drop = float(peak - 0.5 * (lo_v + hi_v))
+    out["drop_pm_0p05"] = drop
+    out["drop_pm_0p05_rel"] = float(drop / peak) if peak > 0 else None
+    out["drop_truncated"] = bool(
+        t0 - 0.05 < np.min(pc) or t0 + 0.05 > np.max(pc)
+    )
+    rng = float(np.max(pc) - np.min(pc)) if len(pc) else 0.0
+    out["width95_rel_range"] = float(out["width95"] / rng) if rng > 0 else None
+    out["width90_rel_range"] = float(out["width90"] / rng) if rng > 0 else None
+    plateau = bool(
+        (
+            out["width95"] is not None
+            and out["width95"] >= 0.10
+            and (out["drop_pm_0p05_rel"] or 1.0) <= 0.05
+        )
+        or (
+            (out["width95_rel_range"] or 0.0) >= 0.05
+            and (out["drop_pm_0p05_rel"] or 1.0) <= 0.05
+        )
+    )
+    out["plateau_flag"] = plateau
+    out["plateau_level"] = (
+        "large"
+        if plateau and (out["width95_rel_range"] or 0.0) >= 0.05
+        else ("modere" if plateau else "aucun")
+    )
+    return out
+
+def _somme_deux(a, b):
+    """Somme compensée de deux flottants (Knuth)."""
+    s = a + b
+    z = s - a
+    return s, (a - (s - z)) + (b - z)
+
+def _addition_double_double(ah, al, bh, bl):
+    """Addition double-double compensée."""
+    x, e = _somme_deux(ah, bh)
+    return _somme_deux(x, e + al + bl)
+
+def _fusion_moments(a, b):
+    """Fusion exacte de moments centraux."""
+    ah, al, av, aw, ap, ac = a
+    bh, bl, bv, bw, bp, bc = b
+    w = aw + bw
+    ok = w > 0
+    wb = np.divide(bw, w, out=np.zeros_like(w), where=ok)
+    # Empty chunks carry zero mean; never square a difference for an empty merge.
+    both = (aw > 0) & (bw > 0)
+    delta_h, delta_l = _addition_double_double(bh, bl, -ah, -al)
+    delta_h = np.where(both[:, None], delta_h, 0.0)
+    delta_l = np.where(both[:, None], delta_l, 0.0)
+    mh, ml = _addition_double_double(ah, al, delta_h * wb[:, None], delta_l * wb[:, None])
+    mh = np.where((aw == 0)[:, None], bh, mh)
+    ml = np.where((aw == 0)[:, None], bl, ml)
+    delta = delta_h + delta_l
+    # Multiply before squaring to reduce avoidable overflow for small weights.
+    cross = aw * wb
+    q = delta * np.sqrt(cross)[:, None]
+    v = av + bv + q * q
+    # Reliability denominator 2*sum_{i<j} w_i*w_j / sum_w, no subtraction.
+    pair = ap + bp + aw * bw
+    return mh, ml, v, w, pair, ac + bc
+
+class ArbreMoments:
+    """Arbre de moments fusionnables, requêtes par split."""
+    def __init__(self, x, weights=None, resolution=None):
+        x = np.asarray(x, dtype=np.float64)
+        if x.ndim != 2 or min(x.shape) < 1 or not np.isfinite(x).all():
+            raise ValueError("finite rows×fluxes required")
+        n, p = x.shape
+        self.n = n
+        self.p = p
+        if resolution is not None:
+            rr = np.asarray(resolution, dtype=float)
+            if rr.ndim == 0:
+                rr = np.full(p, float(rr))
+            if rr.shape != (p,) or np.any(~np.isfinite(rr)) or np.any(rr < 0):
+                raise ValueError("nonnegative finite resolution per flux")
+        else:
+            rr = np.zeros(p)
+        self.resolution = rr
+        self._base = 1 << (n - 1).bit_length()
+        if weights is None:
+            w = np.ones(n)
+        else:
+            w = np.asarray(weights, dtype=float)
+            if (
+                w.shape != (n,)
+                or np.any(~np.isfinite(w))
+                or np.any(w < 0)
+                or not np.any(w > 0)
+            ):
+                raise ValueError("finite nonnegative weights")
+            scaled = w / np.max(w)
+            if np.any((w > 0) & (scaled == 0)):
+                raise ValueError("weight normalization underflow")
+            # Cross product pair underflows when both weights are too small: refuse conservatively.
+            if np.min(scaled[scaled > 0]) < 1e-150:
+                raise ValueError("weight dynamic range unsupported")
+            w = scaled
+        self._store = (
+            np.zeros((2 * self._base, p)),
+            np.zeros((2 * self._base, p)),
+            np.zeros((2 * self._base, p)),
+            np.zeros(2 * self._base),
+            np.zeros(2 * self._base),
+            np.zeros(2 * self._base, dtype=np.int64),
+        )
+        i = np.arange(self._base, self._base + n)
+        h, l, v, m, pair, count = self._store
+        h[i] = np.where(w[:, None] > 0, x, 0.0)
+        m[i] = w
+        count[i] = w > 0
+        try:
+            with np.errstate(
+                over="raise", invalid="raise", divide="raise", under="ignore"
+            ):
+                level = self._base // 2
+                while level:
+                    ids = np.arange(level, 2 * level)
+                    val = _fusion_moments(
+                        self._get(2 * ids), self._get(2 * ids + 1)
+                    )
+                    for u, s in zip(self._store, val):
+                        u[ids] = s
+                    level //= 2
+        except FloatingPointError as e:
+            raise ValueError("central moments not representable") from e
+        self._global = self._get(np.array([1]))
+
+    def _get(self, idx):
+        return tuple(v[idx] for v in self._store)
+
+    def _empty(self, n):
+        return (
+            np.zeros((n, self.p)),
+            np.zeros((n, self.p)),
+            np.zeros((n, self.p)),
+            np.zeros(n),
+            np.zeros(n),
+            np.zeros(n, dtype=np.int64),
+        )
+
+    def _bounds(self, a, b):
+        a = np.asarray(a)
+        b = np.asarray(b)
+        if (
+            a.ndim != 1
+            or a.shape != b.shape
+            or not len(a)
+            or a.dtype.kind not in "iu"
+            or b.dtype.kind not in "iu"
+            or np.any(a < 0)
+            or np.any(b > self.n)
+            or np.any(b <= a)
+        ):
+            raise ValueError(
+                "valid equal arrays of integer [start,end) required"
+            )
+        return a.astype(np.int64), b.astype(np.int64)
+
+    def query(self, a, b):
+        a, b = self._bounds(a, b)
+        left = self._empty(len(a))
+        right = self._empty(len(a))
+        l = a + self._base
+        r = b + self._base
+        try:
+            with np.errstate(
+                over="raise", invalid="raise", divide="raise", under="ignore"
+            ):
+                while np.any(l < r):
+                    ids = np.flatnonzero((l < r) & ((l & 1) != 0))
+                    if len(ids):
+                        k = _fusion_moments(
+                            tuple(v[ids] for v in left), self._get(l[ids])
+                        )
+                        for old, new in zip(left, k):
+                            old[ids] = new
+                        l[ids] += 1
+                    ids = np.flatnonzero((l < r) & ((r & 1) != 0))
+                    if len(ids):
+                        r[ids] -= 1
+                        k = _fusion_moments(
+                            self._get(r[ids]), tuple(v[ids] for v in right)
+                        )
+                        for old, new in zip(right, k):
+                            old[ids] = new
+                    l //= 2
+                    r //= 2
+                return _fusion_moments(left, right)
+        except FloatingPointError as e:
+            raise ValueError(
+                "interval central moments not representable"
+            ) from e
+
+    @staticmethod
+    def _var(state):
+        h, l, m2, w, pair, count = state
+        den = np.divide(2 * pair, w, out=np.zeros_like(w), where=w > 0)
+        v = np.divide(
+            m2, den[:, None], out=np.zeros_like(m2), where=den[:, None] > 0
+        )
+        return v, ((count >= 2) & (den > 0))
+
+    def score(self, a, b, c, d, floor=0.0):
+        a, b = self._bounds(a, b)
+        c, d = self._bounds(c, d)
+        if (
+            a.shape != c.shape
+            or isinstance(floor, (bool, np.bool_))
+            or np.ndim(floor) != 0
+            or not np.isfinite(floor)
+            or floor < 0
+        ):
+            raise ValueError(
+                "paired intervals and finite nonnegative floor required"
+            )
+        u = self.query(a, b)
+        v = self.query(c, d)
+        try:
+            with np.errstate(
+                over="raise", invalid="raise", divide="raise", under="ignore"
+            ):
+                vu, ok1 = self._var(u)
+                vv, ok2 = self._var(v)
+                dh, dl = _addition_double_double(v[0], v[1], -u[0], -u[1])
+                delta = dh + dl
+                raw_sp = np.sqrt(0.5 * vu + 0.5 * vv)
+                denom = (
+                    np.maximum(
+                        raw_sp,
+                        float(floor) * np.sqrt(self._var(self._global)[0]),
+                    )
+                    if floor
+                    else raw_sp
+                )
+                status = np.full(delta.shape, 0, dtype=np.uint8)
+                status[denom > raw_sp] = 1  # regularized global floor
+                status[denom <= 1e-12] = 2  # historical zero sentinel
+                status[raw_sp < self.resolution[None, :]] = (
+                    4  # declared resolution limitation (even with floor)
+                )
+                status[~(ok1 & ok2), :] = (
+                    3  # insufficient positive-weight support
+                )
+                good = (status == 0) | (status == 1)
+                # Historical score for resolution diagnostics only; explicit status accompanies every value.
+                values = np.divide(
+                    delta,
+                    denom,
+                    out=np.zeros_like(delta),
+                    where=(denom > 1e-12) & (ok1 & ok2)[:, None],
+                )
+                if not np.isfinite(values).all():
+                    raise ValueError("effect size not representable")
+                return {
+                    "legacy_value": values,
+                    "status_code": status,
+                    "raw_sp": raw_sp,
+                    "denominator": denom,
+                    "qualified": good,
+                }
+        except FloatingPointError as e:
+            raise ValueError("effect size not representable") from e
+
+    def global_score(self, splits):
+        s = np.asarray(splits)
+        return self.score(np.zeros_like(s), s, s, np.full_like(s, self.n), 0.0)
+
+STATUTS_MOMENTS = {
+    0: "AVAILABLE_DESCRIPTIVE",
+    1: "REGULARIZED_GLOBAL_FLOOR",
+    2: "NON_ESTIMABLE_SMALL_DENOMINATOR",
+    3: "NON_ESTIMABLE_WEIGHT_SUPPORT",
+    4: "UNRESOLVED_DECLARED_RESOLUTION",
+}
+
+def _d_detail_top(fs, split_idx, d_signed, detail_top, weights=None):
+    """Détail des flux dominants au split retenu."""
+    if d_signed.size == 0 or detail_top <= 0:
+        return []
+    t = ArbreMoments(fs, weights)
+    a = t.query([0], [split_idx])
+    b = t.query([split_idx], [len(fs)])
+    m1 = a[0][0] + a[1][0]
+    m2 = b[0][0] + b[1][0]
+    dh, dl = _addition_double_double(b[0], b[1], -a[0], -a[1])
+    delta = (dh + dl)[0]
+    k = min(int(detail_top), d_signed.size)
+    idx = np.argsort(-np.abs(d_signed))[:k]
+    return [
+        {
+            "flux_index": int(j),
+            "d_signed": float(d_signed[j]),
+            "d_abs": float(abs(d_signed[j])),
+            "pre_mean": float(m1[j]),
+            "post_mean": float(m2[j]),
+            "delta_mean": float(delta[j]),
+            "direction": int(np.sign(d_signed[j])),
+            "mean_sign_flip": bool(
+                m1[j] != 0
+                and m2[j] != 0
+                and np.signbit(m1[j]) != np.signbit(m2[j])
+            ),
+        }
+        for j in idx
+    ]
+
+def _scan_maxsep(
+    flux_matrix: np.ndarray,
+    control_vals: np.ndarray,
+    scan_mode: str = "uniform",
+    n_iter: int = 80,
+    harmonic_prob: float = HARMONIC_PROB_DEFAULT,
+    seed: int = 0,
+    aggregation: str = "mean",
+    topk: int = AXE_TOPK_DEFAULT,
+    exhaustive: bool = False,
+    detail_top: int = AXE_DETAIL_TOP_DEFAULT,
+    min_group_frac: float = AXE_MIN_GROUP_FRAC_DEFAULT,
+    return_profile: bool = False,
+    tie_safe: bool = True,
+    density_correction: str = AXE_DENSITY_CORRECTION_DEFAULT,
+    weight_cap: float = AXE_WEIGHT_CAP_DEFAULT,
+) -> Dict[str, Any]:
+    """Balayage de seuils sur axe externe, en mémoire.
+
+    scan_mode:
+      - 'uniform'  : (défaut historique) échantillonnage MC uniforme des seuils.
+      - 'harmonic' : (ablation explicite) guidé par fractions harmoniques.
+    aggregation:
+      - 'mean' : (défaut historique) moyenne de |d| sur tous les flux.
+      - 'topk' : moyenne des `topk` plus grands |d| (structures sparse).
+    exhaustive=True : TOUS les seuils admissibles sont évalués exactement par
+      sommes cumulées (scan_mode doit alors être 'uniform' ; l'harmonique
+      reste une ablation MC). Le résultat ne dépend plus de la graine.
+    V2.3.0 :
+      - tie_safe=True (défaut) : aucun seuil au milieu d'une valeur de
+        contrôle répétée.
+      - density_correction : 'inverse_density' (défaut, pondération par
+        intervalle de contrôle représenté), 'uniformize' (interpolation sur
+        grille régulière), 'flag' (diagnostic seul, calcul historique),
+        'none' (historique sans diagnostic d'action). Le diagnostic de
+        densité est toujours rapporté.
+      - edge_flag si t0_pct colle à min_group_frac ou 1-min_group_frac ;
+        candidate_edge_flag si t0 est le premier/dernier seuil admissible.
+      - profile_metrics : width90/95/99 contiguës, drop à ±0.05, plateau.
+    La sortie contient toujours le détail signé des flux dominants à t0
+    (d_signed_top) et les deux scores mean/topk à t0, quelle que soit
+    l'agrégation qui a sélectionné t0.
+    """
+    if scan_mode not in ("uniform", "harmonic"):
+        raise ValueError(f"scan_mode invalide : {scan_mode!r}")
+    if density_correction not in AXE_DENSITY_CORRECTIONS:
+        raise ValueError(
+            f"density_correction invalide : {density_correction!r} (attendu {AXE_DENSITY_CORRECTIONS})"
+        )
+    k_eff_req = _validate_axe_aggregation(aggregation, topk)
+    if exhaustive and scan_mode == "harmonic":
+        raise ValueError(
+            "exhaustive=True est incompatible avec scan_mode='harmonic' (ablation MC)."
+        )
+    if not (0.0 < float(min_group_frac) < 0.5):
+        raise ValueError(
+            f"min_group_frac doit être dans (0, 0.5), reçu {min_group_frac!r}"
+        )
+    fm = np.asarray(flux_matrix, dtype=float)
+    if fm.ndim != 2:
+        raise ValueError("flux_matrix doit être 2D (lignes x flux).")
+    cv = np.asarray(control_vals, dtype=float)
+    if len(cv) != fm.shape[0]:
+        raise ValueError(
+            "control_vals doit avoir une valeur par ligne de flux_matrix."
+        )
+    order = np.argsort(cv, kind="mergesort")
+    fs = fm[order]
+    cs = cv[order]
+    n_original = int(fs.shape[0])
+    grid_diag = _control_grid_diagnostics(cs)
+    density_applied = density_correction
+    if density_correction == "uniformize":
+        if grid_diag["n_unique"] < 20:
+            # Interpoler entre quelques valeurs discrètes inventerait des
+            # lignes : repli explicite sur la pondération.
+            density_applied = "inverse_density_fallback_discrete"
+        else:
+            fs, cs = _uniformize_flux(fs, cs)
+    n, p = fs.shape
+    weights: Optional[np.ndarray] = None
+    weight_info: Dict[str, Any] = {
+        "weight_min": 1.0,
+        "weight_max": 1.0,
+        "weight_cap_frac": 0.0,
+    }
+    if density_applied.startswith("inverse_density"):
+        weights, weight_info = _inverse_density_weights(cs, cap=weight_cap)
+    min_grp = max(6, int(float(min_group_frac) * n))
+    lo, hi = min_grp, n - min_grp
+    admissible = _admissible_splits(cs, lo, hi, tie_safe=tie_safe)
+    base: Dict[str, Any] = {
+        "scan_mode": scan_mode,
+        "aggregation": aggregation,
+        "topk": int(min(k_eff_req, p)) if p else int(k_eff_req),
+        "exhaustive": bool(exhaustive),
+        "n": int(n),
+        "n_original": n_original,
+        "n_flux": int(p),
+        "min_group": int(min_grp),
+        "min_group_frac": float(min_group_frac),
+        "tie_safe": bool(tie_safe),
+        "density_correction": density_correction,
+        "density_correction_applied": density_applied,
+        "grid_diagnostics": grid_diag,
+        "weight_info": weight_info,
+    }
+    if len(admissible) == 0 or p == 0:
+        reason = "aucun_flux" if p == 0 else "aucun_seuil_admissible"
+        return {
+            **base,
+            "evaluable": False,
+            "non_evaluable_reason": reason,
+            "max_separation": None,
+            "t0_pct": None,
+            "t0_mass_pct": None,
+            "t0_control": None,
+            "boundary_control": None,
+            "pre_control_max": None,
+            "post_control_min": None,
+            "split_idx": None,
+            "n_candidates": 0,
+            "n_admissible": int(len(admissible)),
+            "width90": None,
+            "width95": None,
+            "width99": None,
+            "drop_pm_0p05": None,
+            "plateau_flag": False,
+            "score_mean_abs_at_t0": None,
+            "score_topk_at_t0": None,
+            "sign_summary": {
+                "n_flux": int(p),
+                "n_positive": 0,
+                "n_negative": 0,
+                "n_zero": int(p),
+                "frac_positive": 0.0,
+                "mean_signed_d": 0.0,
+                "median_signed_d": 0.0,
+            },
+            "edge_flag": False,
+            "edge_side": None,
+            "candidate_edge_flag": False,
+            "profile_metrics": _profile_metrics([], [], 0),
+            "d_signed_top": [],
+        }
+
+    _moments_tree = ArbreMoments(fs, weights)
+    if exhaustive:
+        splits = admissible
+    else:
+        rng = np.random.default_rng(seed)
+        harmonic_fracs = np.array(
+            [1.0 / 5, 1.0 / 4, 1.0 / 3, 1.0 / 2, 2.0 / 3, 3.0 / 4, 4.0 / 5]
+        )
+        cand_set = set()
+        if len(admissible) <= n_iter:
+            cand_set.update(int(v) for v in admissible)
+        elif scan_mode == "uniform":
+            cand_set.update(
+                int(v)
+                for v in rng.choice(admissible, size=n_iter, replace=False)
+            )
+        else:
+            for _ in range(n_iter):
+                if rng.random() < harmonic_prob:
+                    base_frac = float(rng.choice(harmonic_fracs))
+                    jitter = float(rng.normal(0.0, 0.025))
+                    target = int(
+                        np.clip(round((base_frac + jitter) * n), lo, hi)
+                    )
+                else:
+                    target = int(rng.integers(lo, hi + 1))
+                # snap au seuil admissible le plus proche (tie-safe)
+                pos = int(np.searchsorted(admissible, target))
+                cands = [
+                    admissible[q]
+                    for q in (pos - 1, pos)
+                    if 0 <= q < len(admissible)
+                ]
+                cand_set.add(
+                    int(min(cands, key=lambda v: abs(int(v) - target)))
+                )
+        splits = np.array(sorted(cand_set), dtype=int)
+    _moments_status_counts = np.zeros(5, dtype=int)
+    scores = np.empty(len(splits), dtype=float)
+    for a in range(0, len(splits), 512):
+        blk = splits[a : a + 512]
+        _moments_res = _moments_tree.global_score(blk)
+        scores[a : a + len(blk)] = _aggregate_abs_d(
+            np.abs(_moments_res["legacy_value"]),
+            aggregation=aggregation,
+            topk=topk,
+        )
+        _moments_status_counts += np.bincount(
+            _moments_res["status_code"].ravel(), minlength=5
+        )
+    best_pos = int(np.argmax(scores))
+    best_idx = int(splits[best_pos])
+    best_score = float(scores[best_pos])
+    profile_control = np.array(
+        [0.5 * (cs[int(s) - 1] + cs[int(s)]) for s in splits], dtype=float
+    )
+    pm = _profile_metrics(profile_control, scores, best_pos)
+    pm["profile_exhaustive"] = bool(exhaustive)
+    t0_pct = float(100.0 * best_idx / n)
+    edge_lo = float(100.0 * min_group_frac)
+    edge_flag = bool(
+        t0_pct <= edge_lo + 1e-9 or t0_pct >= 100.0 - edge_lo - 1e-9
+    )
+    edge_side = (
+        "bas"
+        if t0_pct <= edge_lo + 1e-9
+        else ("haut" if t0_pct >= 100.0 - edge_lo - 1e-9 else None)
+    )
+    candidate_edge = bool(
+        best_idx == int(admissible[0]) or best_idx == int(admissible[-1])
+    )
+    if weights is None:
+        t0_mass_pct = t0_pct
+    else:
+        t0_mass_pct = float(
+            100.0 * np.sum(weights[:best_idx]) / np.sum(weights)
+        )
+
+    _moments_best = _moments_tree.global_score(np.array([best_idx], dtype=int))
+    d_best = _moments_best["legacy_value"][0]
+    abs_best = np.abs(d_best)
+    out: Dict[str, Any] = {
+        **base,
+        "evaluable": True,
+        "non_evaluable_reason": None,
+        "max_separation": float(best_score),
+        "t0_pct": t0_pct,
+        "t0_mass_pct": t0_mass_pct,
+        "t0_control": float(cs[best_idx]),
+        "boundary_control": float(0.5 * (cs[best_idx - 1] + cs[best_idx])),
+        "pre_control_max": float(cs[best_idx - 1]),
+        "post_control_min": float(cs[best_idx]),
+        "split_idx": int(best_idx),
+        "n_candidates": int(len(splits)),
+        "n_admissible": int(len(admissible)),
+        "edge_flag": edge_flag,
+        "edge_side": edge_side,
+        "candidate_edge_flag": candidate_edge,
+        "profile_metrics": pm,
+        "width90": pm.get("width90"),
+        "width95": pm.get("width95"),
+        "width99": pm.get("width99"),
+        "drop_pm_0p05": pm.get("drop_pm_0p05"),
+        "plateau_flag": pm.get("plateau_flag"),
+        "score_mean_abs_at_t0": float(np.mean(abs_best)) if p else 0.0,
+        "score_topk_at_t0": (
+            float(_aggregate_abs_d(abs_best, aggregation="topk", topk=topk))
+            if p
+            else 0.0
+        ),
+        "d_signed_top": _d_detail_top(
+            fs, best_idx, d_best, detail_top, weights=weights
+        ),
+        "s61_numeric_contract": {
+            "mode": "MERGEABLE_CENTRAL_MOMENTS_V1",
+            "status_counts": dict(
+                zip(STATUTS_MOMENTS.values(), map(int, _moments_status_counts))
+            ),
+            "at_best": [
+                STATUTS_MOMENTS[int(z)] for z in _moments_best["status_code"][0]
+            ],
+            "legacy_zero_sentinel_policy": "INCLUDED_HISTORICAL_COMPATIBILITY",
+            "physical_qualification": "NOT_ESTABLISHED",
+            "resolution": "NOT_DECLARED",
+        },
+        "sign_summary": {
+            "n_flux": int(p),
+            "n_positive": int(np.sum(d_best > 0)),
+            "n_negative": int(np.sum(d_best < 0)),
+            "n_zero": int(np.sum(d_best == 0)),
+            "frac_positive": float(np.mean(d_best > 0)) if p else 0.0,
+            "mean_signed_d": float(np.mean(d_best)) if p else 0.0,
+            "median_signed_d": float(np.median(d_best)) if p else 0.0,
+        },
+    }
+    if return_profile:
+        out["profile_splits"] = [int(v) for v in splits]
+        out["profile_scores"] = [float(v) for v in scores]
+        out["profile_control"] = [float(v) for v in profile_control]
+        out["profile_post_control"] = [float(cs[int(v)]) for v in splits]
+    return out
+
+def _scan_local(
+    flux_matrix: np.ndarray,
+    control_vals: np.ndarray,
+    window_fracs: Sequence[float] = AXE_LOCAL_WINDOW_FRACS_DEFAULT,
+    aggregation: str = "topk",
+    topk: int = AXE_TOPK_DEFAULT,
+    tie_safe: bool = True,
+    density_correction: str = AXE_DENSITY_CORRECTION_DEFAULT,
+    weight_cap: float = AXE_WEIGHT_CAP_DEFAULT,
+    return_profile: bool = False,
+    sp_floor_frac: float = 0.05,
+    peaks_top: int = 5,
+) -> Dict[str, Any]:
+    """Scan local adjacent V2.3 : pour chaque frontière candidate, d de Cohen
+    entre la fenêtre immédiatement avant et immédiatement après, à plusieurs
+    échelles. Détecte les ruptures sparse/locales qu'un scan global pré/post
+    dilue. Le score croît mécaniquement quand la fenêtre rétrécit : comparer
+    à échelle égale, ou calibrer le max multi-échelle par nulls de même
+    procédure (axe_externe le fait)."""
+    if density_correction not in AXE_DENSITY_CORRECTIONS:
+        raise ValueError(
+            f"density_correction invalide : {density_correction!r}"
+        )
+    _validate_axe_aggregation(aggregation, topk)
+    fm = np.asarray(flux_matrix, dtype=float)
+    cv = np.asarray(control_vals, dtype=float)
+    order = np.argsort(cv, kind="mergesort")
+    fs = fm[order]
+    cs = cv[order]
+    grid_diag = _control_grid_diagnostics(cs)
+    density_applied = density_correction
+    if density_correction == "uniformize":
+        if grid_diag["n_unique"] < 20:
+            density_applied = "inverse_density_fallback_discrete"
+        else:
+            fs, cs = _uniformize_flux(fs, cs)
+    n, p = fs.shape
+    weights = None
+    if density_applied.startswith("inverse_density"):
+        weights, _ = _inverse_density_weights(cs, cap=weight_cap)
+    scales: List[Dict[str, Any]] = []
+    profiles: Dict[str, Any] = {}
+    _moments_tree = ArbreMoments(fs, weights) if n and p else None
+    for wf in window_fracs:
+        h = max(6, int(round(float(wf) * n)))
+        if 2 * h >= n or p == 0:
+            continue
+        splits = _admissible_splits(cs, h, n - h, tie_safe=tie_safe)
+        if len(splits) == 0:
+            continue
+        scores = np.empty(len(splits), dtype=float)
+        ks_by = sorted({min(k, p) for k in (1, 3, 5, 10) if p})
+        scores_by_topk = {k: np.empty(len(splits), dtype=float) for k in ks_by}
+        _moments_status_counts = np.zeros(5, dtype=int)
+        for a in range(0, len(splits), 512):
+            blk = splits[a : a + 512]
+            _moments_res = _moments_tree.score(
+                blk - h, blk, blk, blk + h, sp_floor_frac
+            )
+            d_blk = _moments_res["legacy_value"]
+            _moments_status_counts += np.bincount(
+                _moments_res["status_code"].ravel(), minlength=5
+            )
+            abs_blk = np.abs(d_blk)
+            scores[a : a + len(blk)] = _aggregate_abs_d(
+                abs_blk, aggregation=aggregation, topk=topk
+            )
+            if ks_by:
+                srt = -np.sort(-abs_blk, axis=1)
+                cmean = np.cumsum(srt, axis=1) / np.arange(1, p + 1)[None, :]
+                for k in ks_by:
+                    scores_by_topk[k][a : a + len(blk)] = cmean[:, k - 1]
+        best_pos = int(np.argmax(scores))
+        best_idx = int(splits[best_pos])
+        boundary = float(0.5 * (cs[best_idx - 1] + cs[best_idx]))
+        _moments_best = _moments_tree.score(
+            np.array([best_idx - h]),
+            np.array([best_idx]),
+            np.array([best_idx]),
+            np.array([best_idx + h]),
+            sp_floor_frac,
+        )
+        d_best = _moments_best["legacy_value"][0]
+        by_topk = {}
+        for k, sc_k in scores_by_topk.items():
+            q = int(np.argmax(sc_k))
+            s_k = int(splits[q])
+            by_topk[str(k)] = {
+                "score": float(sc_k[q]),
+                "split_idx": s_k,
+                "boundary_control": float(0.5 * (cs[s_k - 1] + cs[s_k])),
+            }
+        peaks = []
+        if peaks_top and peaks_top > 0:
+            min_dist = max(5, h // 2)
+            for q in np.argsort(-scores):
+                s_q = int(splits[int(q)])
+                if all(abs(s_q - pk["split_idx"]) >= min_dist for pk in peaks):
+                    peaks.append(
+                        {
+                            "score": float(scores[int(q)]),
+                            "split_idx": s_q,
+                            "boundary_control": float(
+                                0.5 * (cs[s_q - 1] + cs[s_q])
+                            ),
+                            "t0_pct": float(100.0 * s_q / n),
+                        }
+                    )
+                if len(peaks) >= int(peaks_top):
+                    break
+        top_idx = np.argsort(-np.abs(d_best))[: min(10, p)]
+        entry = {
+            "window_frac": float(wf),
+            "window_n": int(h),
+            "score": float(scores[best_pos]),
+            "t0_control": float(cs[best_idx]),
+            "boundary_control": boundary,
+            "split_idx": best_idx,
+            "t0_pct": float(100.0 * best_idx / n),
+            "candidate_edge_flag": bool(
+                best_idx == int(splits[0]) or best_idx == int(splits[-1])
+            ),
+            "n_candidates": int(len(splits)),
+            "top_flux_indices": [int(j) for j in top_idx],
+            "top_d_signed": [float(d_best[j]) for j in top_idx],
+            "s61_numeric_contract": {
+                "mode": "MERGEABLE_CENTRAL_MOMENTS_V1",
+                "status_counts": dict(
+                    zip(STATUTS_MOMENTS.values(), map(int, _moments_status_counts))
+                ),
+                "at_best": [
+                    STATUTS_MOMENTS[int(z)] for z in _moments_best["status_code"][0]
+                ],
+                "legacy_zero_sentinel_policy": "INCLUDED_HISTORICAL_COMPATIBILITY",
+                "physical_qualification": "NOT_ESTABLISHED",
+                "resolution": "NOT_DECLARED",
+            },
+            "by_topk": by_topk,
+            "peaks": peaks,
+        }
+        scales.append(entry)
+        if return_profile:
+            profiles[str(wf)] = {
+                "boundary_control": [
+                    float(0.5 * (cs[int(s) - 1] + cs[int(s)])) for s in splits
+                ],
+                "scores": [float(v) for v in scores],
+            }
+    best = max(scales, key=lambda e: e["score"]) if scales else None
+    out: Dict[str, Any] = {
+        "mode": "local_adjacent_multiscale",
+        "aggregation": aggregation,
+        "topk": int(topk),
+        "tie_safe": bool(tie_safe),
+        "density_correction": density_correction,
+        "density_correction_applied": density_applied,
+        "grid_diagnostics": grid_diag,
+        "sp_floor_frac": float(sp_floor_frac),
+        "n": int(n),
+        "n_flux": int(p),
+        "scales": scales,
+        "best_overall": best,
+        "evaluable": bool(best),
+        "non_evaluable_reason": None if best else "aucune_echelle_admissible",
+        "max_separation": float(best["score"]) if best else None,
+        "t0_control": best["t0_control"] if best else None,
+        "boundary_control": best["boundary_control"] if best else None,
+    }
+    if return_profile:
+        out["profiles"] = profiles
+    return out
+
+def flux_hygiene(
+    flux_matrix: np.ndarray,
+    control_vals: np.ndarray,
+    flux_names: Optional[Sequence[str]] = None,
+    jump_z: float = 20.0,
+    jump_iqr: float = 0.5,
+    spike_z: float = 20.0,
+    spike_iqr: float = 1.0,
+) -> Dict[str, Any]:
+    """Hygiène flux V2.3 : sauts discontinus et spikes isolés en contrôle.
+
+    Agrège par médiane sur valeurs uniques du contrôle, puis pour chaque flux :
+    plus grand saut entre points voisins (z robuste sur les diffs et ratio à
+    l'IQR du flux), plus grand spike isolé (écart à la moyenne des voisins).
+    Attrape les corruptions type gap N=14 et spikes fidelity sans flagger une
+    transition franche mais continue, dont les diffs voisins restent du même
+    ordre que les diffs typiques du flux.
+    """
+    fm = np.asarray(flux_matrix, dtype=float)
+    cv = np.asarray(control_vals, dtype=float)
+    if fm.ndim != 2:
+        raise ValueError("flux_matrix doit être 2D.")
+    n, p = fm.shape
+    names = (
+        list(flux_names)
+        if flux_names is not None
+        else [f"flux_{j}" for j in range(p)]
+    )
+    order = np.argsort(cv, kind="mergesort")
+    fs = fm[order]
+    cs = cv[order]
+    uniq, inverse, counts = np.unique(
+        cs, return_inverse=True, return_counts=True
+    )
+    # médiane par valeur unique (robuste aux doublons)
+    agg = np.zeros((len(uniq), p), dtype=float)
+    starts = np.concatenate([[0], np.cumsum(counts)])
+    for i in range(len(uniq)):
+        agg[i] = np.median(fs[starts[i] : starts[i + 1]], axis=0)
+    flagged: List[Dict[str, Any]] = []
+    for j in range(p):
+        y = agg[:, j]
+        finite = np.isfinite(y)
+        entry: Dict[str, Any] = {
+            "flux": names[j] if j < len(names) else f"flux_{j}",
+            "flux_index": int(j),
+            "reasons": [],
+        }
+        if not np.all(finite):
+            entry["reasons"].append("non_fini")
+            entry["n_nonfinite_unique"] = int(np.sum(~finite))
+        yf = y[finite]
+        xf = uniq[finite]
+        if len(yf) < 5:
+            if entry["reasons"]:
+                flagged.append(entry)
+            continue
+        iqr = float(np.quantile(yf, 0.75) - np.quantile(yf, 0.25))
+        scale = iqr if iqr > 0 else float(np.std(yf))
+        if scale <= 1e-300:
+            entry["reasons"].append("constant")
+            flagged.append(entry)
+            continue
+        diffs = np.diff(yf)
+        med_d = float(np.median(diffs))
+        mad_d = float(np.median(np.abs(diffs - med_d)))
+        diff_scale = 1.4826 * mad_d
+        if diff_scale <= 1e-300:
+            diff_scale = float(np.quantile(np.abs(diffs - med_d), 0.75))
+        diff_scale = max(diff_scale, 1e-12 * scale, 1e-300)
+        k = int(np.argmax(np.abs(diffs))) if len(diffs) else 0
+        jump_abs = float(abs(diffs[k])) if len(diffs) else 0.0
+        jump_zscore = (
+            float(min(abs(diffs[k] - med_d) / diff_scale, 1e6))
+            if len(diffs)
+            else 0.0
+        )
+        entry.update(
+            {
+                "jump_abs": jump_abs,
+                "jump_z_robust": jump_zscore,
+                "jump_iqr_ratio": float(jump_abs / scale),
+                "jump_at_control": float(xf[k + 1]) if len(diffs) else None,
+                "jump_from": float(yf[k]) if len(diffs) else None,
+                "jump_to": float(yf[k + 1]) if len(diffs) else None,
+            }
+        )
+        if jump_zscore > jump_z and jump_abs / scale > jump_iqr:
+            entry["reasons"].append("saut_discontinu")
+        if len(yf) >= 5:
+            dev = yf[1:-1] - 0.5 * (yf[:-2] + yf[2:])
+            med_dev = float(np.median(dev))
+            mad_dev = float(np.median(np.abs(dev - med_dev)))
+            dev_scale = 1.4826 * mad_dev
+            if dev_scale <= 1e-300:
+                dev_scale = float(np.quantile(np.abs(dev - med_dev), 0.75))
+            dev_scale = max(dev_scale, 1e-12 * scale, 1e-300)
+            q = int(np.argmax(np.abs(dev)))
+            spike_abs = float(abs(dev[q]))
+            spike_zscore = float(min(abs(dev[q] - med_dev) / dev_scale, 1e6))
+            entry.update(
+                {
+                    "spike_abs": spike_abs,
+                    "spike_z_robust": spike_zscore,
+                    "spike_iqr_ratio": float(spike_abs / scale),
+                    "spike_at_control": float(xf[q + 1]),
+                    "spike_value": float(yf[q + 1]),
+                }
+            )
+            if spike_zscore > spike_z and spike_abs / scale > spike_iqr:
+                entry["reasons"].append("spike_isole")
+        # hints nommés : fidelity/gap doivent en plus rester bornés/cohérents
+        lname = str(entry["flux"]).lower()
+        if ("fidelity" in lname or "chif" in lname) and scale > 0:
+            ratio = float(
+                np.max(np.abs(yf)) / (np.median(np.abs(yf)) + 1e-300)
+            )
+            entry["max_over_median_abs"] = ratio
+            if (
+                ratio > 100.0
+                and "spike_isole" not in entry["reasons"]
+                and "saut_discontinu" not in entry["reasons"]
+            ):
+                entry["reasons"].append("fidelity_ratio_extreme")
+        if entry["reasons"]:
+            entry["severity"] = float(
+                max(
+                    entry.get("jump_z_robust", 0.0),
+                    entry.get("spike_z_robust", 0.0),
+                )
+            )
+            flagged.append(entry)
+    flagged.sort(key=lambda e: -e.get("severity", 0.0))
+    dup_frac = float(1.0 - len(uniq) / n) if n else 0.0
+    return {
+        "n_flux": int(p),
+        "n_rows": int(n),
+        "n_unique_control": int(len(uniq)),
+        "duplicate_control_frac": dup_frac,
+        "pooled_warning": bool(dup_frac > 0.05),
+        "pooled_note": (
+            "Contrôle dupliqué (slices poolées) : l'agrégation par médiane "
+            "peut créer des sauts artificiels ; hygiène à lire par slice."
+            if dup_frac > 0.05
+            else None
+        ),
+        "n_flagged": int(len(flagged)),
+        "flagged": flagged,
+        "thresholds": {
+            "jump_z": jump_z,
+            "jump_iqr": jump_iqr,
+            "spike_z": spike_z,
+            "spike_iqr": spike_iqr,
+        },
+    }
+
+def _verdict_permutation(
+    real: Optional[float], nulls: Sequence[float], floor: float = 0.07
+) -> Tuple[str, Optional[Dict[str, Any]]]:
+    """Verdict lien contre nul permutation."""
+    if real is None:
+        return "NON_EVALUABLE", None
+    if not nulls:
+        return "indéterminé", None
+    arr = np.asarray(nulls, dtype=float)
+    pct_under = float(np.mean((real - arr) > floor))
+    p95 = float(np.quantile(arr, 0.95))
+    med = float(np.median(arr))
+    rank = int(1 + np.sum(arr < real))
+    if real > p95 and pct_under >= 0.95:
+        v = "SOLIDE"
+    elif real > med and pct_under >= 0.50:
+        v = "FRAGILE"
+    else:
+        v = "NON"
+    return v, {
+        "p95": p95,
+        "mediane": med,
+        "pct_sous_plancher": pct_under,
+        "rang": rank,
+        "n_nuls": int(len(arr)),
+    }
+
+def charger_tableau(
+    path: Union[str, pathlib.Path],
+) -> Tuple[List[str], np.ndarray]:
+    """Charge un CSV en (en-tête, matrice float)."""
+    with open(path, newline="", encoding="utf-8") as f:
+        rows = list(csv.reader(f))
+    if len(rows) < 2:
+        raise ValueError("CSV trop court.")
+    header = rows[0]
+    mat = np.asarray(
+        [[float(v) for v in r] for r in rows[1:] if r], dtype=float
+    )
+    if not np.all(np.isfinite(mat)):
+        raise ValueError("Valeurs non finies dans le tableau axe externe.")
+    return header, mat
+
+def _permute_rows_null(
+    n: int,
+    rng: np.random.Generator,
+    null_mode: str,
+    block_len: Optional[int] = None,
+) -> np.ndarray:
+    """Génère un indice de permutation respectant le mode nul choisi."""
+    if null_mode == "permute":
+        return rng.permutation(n)
+    if null_mode == "circular_shift":
+        shift = int(rng.integers(1, max(2, n)))
+        return np.roll(np.arange(n, dtype=int), shift)
+    if null_mode == "block_permute":
+        bl = (
+            int(block_len)
+            if block_len is not None
+            else max(4, int(round(math.sqrt(n))))
+        )
+        blocks = [
+            np.arange(i, min(n, i + bl), dtype=int) for i in range(0, n, bl)
+        ]
+        order = rng.permutation(len(blocks))
+        return np.concatenate([blocks[k] for k in order])
+    raise ValueError(f"null_mode inconnu : {null_mode!r}")
+
+def flux_uniques(matrix):
+    """Copies numériques exactes uniquement ; les données d'origine ne sont pas écrasées."""
+    a = np.asarray(matrix, float)
+    if a.ndim != 2 or not np.isfinite(a).all():
+        raise ValueError("Matrice finie 2D requise")
+    keep = []
+    groups = []
+    for j in range(a.shape[1]):
+        found = next(
+            (
+                k
+                for k, i in enumerate(keep)
+                if np.array_equal(a[:, i], a[:, j])
+            ),
+            None,
+        )
+        if found is None:
+            keep.append(j)
+            groups.append([j])
+        else:
+            groups[found].append(j)
+    return a[:, keep], keep, groups
+
+def scan_threshold_maxsep(flux_matrix, control_vals, *args, **kwargs):
+    """Scan maxsep Cohen-d le long du contrôle."""
+    f, k, g = flux_uniques(flux_matrix)
+    c = np.asarray(control_vals, float)
+    if not np.isfinite(c).all():
+        raise ValueError("Contrôle non fini")
+    out = _scan_maxsep(f, c, *args, **kwargs)
+    out.update(duplicate_groups=g, retained_original_flux_indices=k)
+    for d in out.get("d_signed_top", []):
+        d["flux_index"] = k[int(d["flux_index"])]
+    return out
+
+def scan_threshold_local(flux_matrix, control_vals, *args, **kwargs):
+    """Scan local de séparation le long du contrôle."""
+    f, k, g = flux_uniques(flux_matrix)
+    c = np.asarray(control_vals, float)
+    if not np.isfinite(c).all():
+        raise ValueError("Contrôle non fini")
+    out = _scan_local(f, c, *args, **kwargs)
+    out.update(duplicate_groups=g, retained_original_flux_indices=k)
+    # best_overall is the same dict object as one of scales; map it only once.
+    for d in out.get("scales", []):
+        d["top_flux_indices"] = [k[int(i)] for i in d["top_flux_indices"]]
+    return out
+
+def groupe_controle(ctrl, flux):
+    """Nul lisse : moyenne de niveau, somme dans un ordre canonique.
+    L'incertitude intra-niveau est hors modèle ; pas de réplication inventée.
+    """
+    c = np.asarray(ctrl, float)
+    f = np.asarray(flux, float)
+    if not np.isfinite(c).all() or not np.isfinite(f).all():
+        raise ValueError("Valeurs non finies")
+    ux, inv, counts = np.unique(c, return_inverse=True, return_counts=True)
+    g = np.array(
+        [np.mean(np.sort(f[inv == i], axis=0), axis=0) for i in range(len(ux))]
+    )
+    return (
+        ux,
+        g,
+        {
+            "n_rows": len(c),
+            "n_levels": len(ux),
+            "counts": counts.tolist(),
+            "status": (
+                "grouped_level_mean" if len(c) != len(ux) else "unique_levels"
+            ),
+            "within_level_variance_not_modelled": True,
+        },
+    )
+
+@lru_cache(maxsize=8)
+def _poids_lissage(control_tuple, bandwidth_frac):
+    """Poids de lissage physique selon bande passante."""
+    c = np.asarray(control_tuple, float)
+    z = (c - c.min()) / np.ptp(c)
+    dx = z[None, :] - z[:, None]
+    w = np.exp(-0.5 * (dx / bandwidth_frac) ** 2)
+    s0 = w.sum(1)
+    s1 = (w * dx).sum(1)
+    s2 = (w * dx * dx).sum(1)
+    den = s0 * s2 - s1 * s1
+    W = np.divide(
+        w * (s2[:, None] - dx * s1[:, None]),
+        den[:, None],
+        out=w / s0[:, None],
+        where=den[:, None]
+        > np.finfo(float).eps
+        * s0[:, None]
+        * np.maximum(s2[:, None], np.finfo(float).tiny),
+    )
+    W.setflags(write=False)
+    return W
+
+def lissage_physique(flux, control, bandwidth_frac=0.18):
+    """Régression locale linéaire gaussienne sur coordonnées physiques.
+    Pour grands tableaux, calcule ligne à ligne afin de borner la mémoire.
+    Le cache ne contient que les coordonnées et poids, jamais les flux.
+    """
+    f = np.asarray(flux, float)
+    c = np.asarray(control, float)
+    if not 0 < bandwidth_frac <= 1:
+        raise ValueError("bandwidth_frac invalide")
+    if len(c) < 4 or np.ptp(c) <= 0:
+        return f.copy()
+    if len(c) <= 512:
+        return _poids_lissage(tuple(c), float(bandwidth_frac)) @ f
+    z = (c - c.min()) / np.ptp(c)
+    out = np.empty_like(f)
+    for i, v in enumerate(z):
+        dx = z - v
+        w = np.exp(-0.5 * (dx / bandwidth_frac) ** 2)
+        s0 = w.sum()
+        s1 = w @ dx
+        s2 = w @ (dx * dx)
+        den = s0 * s2 - s1 * s1
+        ww = (
+            w * (s2 - dx * s1) / den
+            if den > np.finfo(float).eps * s0 * max(s2, np.finfo(float).tiny)
+            else w / s0
+        )
+        out[i] = ww @ f
+    return out
+
+def smooth_surrogate_matrix(
+    flux_matrix,
+    control_vals,
+    rng,
+    method="block",
+    smooth_window=31,
+    block_len=None,
+    residualize=False,
+    bandwidth_frac=0.18,
+    block_frac=0.15,
+):
+    """Nul exploratoire à largeur physique fixe. Ties agrégés avant cet appel.
+    Bloc : résidu interpolé et rééchantillonné en intervalles de largeur fixe.
+    Phase : grille uniforme interpolée, Fourier, retour vers contrôle original.
+    Ne garantit ni marginales ni covariance exactes. smooth_window/block_len historiques
+    ne sont plus utilisés : préférer bandwidth_frac et block_frac.
+    """
+    if method not in ("block", "phase", "circular_shift"):
+        raise ValueError("mode nul inconnu")
+    if not 0 < block_frac <= 1:
+        raise ValueError("block_frac invalide")
+    f = np.asarray(flux_matrix, float)
+    c = np.asarray(control_vals, float)
+    order = np.argsort(c)
+    fs = f[order]
+    cs = c[order]
+    n = len(cs)
+    if n < 4 or np.ptp(cs) == 0:
+        return f.copy()
+    if np.any(np.diff(cs) <= 0):
+        raise ValueError("Nul lisse: niveaux distincts requis")
+    z = (cs - cs[0]) / np.ptp(cs)
+    trend = lissage_physique(fs, cs, bandwidth_frac)
+    resid = fs - trend
+    if method == "phase":
+        grid = np.linspace(0, 1, n)
+        R = np.column_stack(
+            [np.interp(grid, z, resid[:, j]) for j in range(resid.shape[1])]
+        )
+        F = np.fft.rfft(R, axis=0)
+        phase = np.exp(1j * rng.uniform(0, 2 * np.pi, F.shape))
+        phase[0] = 1
+        if n % 2 == 0:
+            phase[-1] = np.where(rng.random(F.shape[1]) < 0.5, -1, 1)
+        rr = np.fft.irfft(F * phase, n=n, axis=0)
+        rs = np.column_stack(
+            [np.interp(z, grid, rr[:, j]) for j in range(rr.shape[1])]
+        )
+    else:
+        if method == "circular_shift":
+            src = (z + rng.uniform()) % 1
+        else:
+            blocks = np.minimum(
+                np.floor(z / block_frac).astype(int),
+                int(np.ceil(1 / block_frac)) - 1,
+            )
+            starts = rng.uniform(0, 1, size=int(blocks.max()) + 1)
+            src = (starts[blocks] + z - blocks * block_frac) % 1
+        # periodic interpolation with a well-defined endpoints convention,
+        # average endpoint residuals before wrapping rather than duplicate x=0.
+        rz = z[:-1]
+        rv = resid[:-1].copy()
+        rv[0] = (resid[0] + resid[-1]) / 2
+        rs = np.column_stack(
+            [
+                np.interp(src, rz, rv[:, j], period=1.0)
+                for j in range(rv.shape[1])
+            ]
+        )
+    s = trend + rs
+    if residualize:
+        s = s - lissage_physique(s, cs, bandwidth_frac)
+    out = np.empty_like(s)
+    out[order] = s
+    return out
+
+def axe_externe(
+    csv_or_table: Union[str, pathlib.Path, Tuple[List[str], np.ndarray]],
+    control: str,
+    seed: int = 0,
+    n_nulls: int = 200,
+    scan_mode: str = "uniform",
+    null_mode: str = "smooth_surrogate",
+    compare_harmonic: bool = False,
+    rotations: bool = False,
+    n_iter: int = 80,
+    aggregation: str = "mean",
+    topk: int = AXE_TOPK_DEFAULT,
+    exhaustive: bool = False,
+    detail_top: int = AXE_DETAIL_TOP_DEFAULT,
+    min_group_frac: float = AXE_MIN_GROUP_FRAC_DEFAULT,
+    tie_safe: bool = True,
+    density_correction: str = AXE_DENSITY_CORRECTION_DEFAULT,
+    local_scan: bool = True,
+    hygiene: bool = True,
+    surrogate_residualize: bool = False,
+    bandwidth_frac: float = 0.18,
+    block_frac: float = 0.15,
+    jobs: int = 1,
+) -> Dict[str, Any]:
+    """Détection de rupture sur axe externe 100 % EN MÉMOIRE (zéro fichier disque).
+
+    V2.2.0 : aggregation='topk', exhaustive=True, détail signé des flux
+    dominants à t0.
+    V2.3.0 : tie_safe, garde densité de grille (inverse_density par défaut),
+    edge_flag, métriques plateau, scan local adjacent multi-échelle calibré
+    par les mêmes nulls, hygiène flux du contrôle principal, nulls surrogate
+    lisses.
+
+    null_mode:
+      - 'permute'        : permutation i.i.d. des lignes entières (null894 strict)
+      - 'circular_shift' : décalage circulaire préservant l'autocorrélation
+      - 'block_permute'  : permutation par blocs préservant la structure locale
+      - 'smooth_surrogate'       : tendance lisse conservée, résidu en blocs
+                                   circulaires conjoints (sans rupture alignée)
+      - 'smooth_surrogate_phase' : idem, résidu en randomisation de phase
+    surrogate_residualize=True : les surrogates sont re-résidualisés avant
+    scan (procédure phase 3 pour un score résiduel observé ; dans ce cas la
+    matrice fournie doit être la matrice brute, et le score réel rapporté
+    reste celui de la matrice fournie).
+    Avec `rotations=True`, applique la correction FDR Benjamini-Hochberg.
+    """
+    if isinstance(jobs, bool) or not isinstance(jobs, int) or jobs < 1:
+        raise ValueError("jobs entier positif requis")
+    null_modes = (
+        "permute",
+        "circular_shift",
+        "block_permute",
+        "smooth_surrogate",
+        "smooth_surrogate_phase",
+    )
+    if null_mode not in null_modes:
+        raise ValueError(
+            f"null_mode invalide : {null_mode!r} (attendu {null_modes})"
+        )
+    if density_correction not in AXE_DENSITY_CORRECTIONS:
+        raise ValueError(
+            f"density_correction invalide : {density_correction!r}"
+        )
+    if surrogate_residualize and not null_mode.startswith("smooth_surrogate"):
+        raise ValueError(
+            "Résidualisation uniquement pour nul lisse, même filtre réel/nul"
+        )
+    t0 = time.perf_counter()
+    if isinstance(csv_or_table, tuple):
+        header, mat = csv_or_table
+        src_label = "<in-memory>"
+    else:
+        header, mat = charger_tableau(csv_or_table)
+        src_label = str(csv_or_table)
+    mat = np.asarray(mat, dtype=float)
+    if (
+        header.count(control) != 1
+        or len(set(header)) != len(header)
+        or mat.ndim != 2
+        or mat.shape[1] != len(header)
+    ):
+        raise ValueError("En-tête unique, contrôle et matrice alignés requis")
+    if not np.isfinite(mat).all():
+        raise ValueError("Valeurs non finies: refus sans compaction")
+
+    controls = [control] + (
+        [c for c in header if c != control] if rotations else []
+    )
+    results: Dict[str, Any] = {}
+    hygiene_principal: Optional[Dict[str, Any]] = None
+    for ctrl in controls:
+        c_idx = header.index(ctrl)
+        f_idx = [i for i in range(len(header)) if i != c_idx]
+        ctrl_vec = mat[:, c_idx]
+        flux_mat = mat[:, f_idx]
+        flux_names = [header[i] for i in f_idx]
+        if hygiene and ctrl == control:
+            hygiene_principal = flux_hygiene(flux_mat, ctrl_vec, flux_names)
+        flux_mat, keep, dups = flux_uniques(flux_mat)
+        duplicate_names = [[flux_names[i] for i in g] for g in dups]
+        flux_names = [flux_names[i] for i in keep]
+        grouping = None
+        if null_mode.startswith("smooth_surrogate"):
+            # Pooling replicates cannot invent an admissible split if the raw
+            # measurement support failed the original minimum group rule.
+            n_raw = len(ctrl_vec)
+            lo_raw = max(6, int(min_group_frac * n_raw))
+            raw_splits = _admissible_splits(
+                np.sort(ctrl_vec), lo_raw, n_raw - lo_raw, tie_safe=tie_safe
+            )
+            if len(raw_splits) == 0:
+                grouping = {
+                    "status": "raw_control_no_admissible_split",
+                    "n_rows": n_raw,
+                    "n_levels": int(len(np.unique(ctrl_vec))),
+                    "grouping_not_applied": True,
+                }
+            else:
+                ctrl_vec, flux_mat, grouping = groupe_controle(
+                    ctrl_vec, flux_mat
+                )
+        observed_mat = (
+            flux_mat - lissage_physique(flux_mat, ctrl_vec, bandwidth_frac)
+            if surrogate_residualize
+            else flux_mat
+        )
+
+        def _null_matrix(rng_n: np.random.Generator) -> np.ndarray:
+            if null_mode.startswith("smooth_surrogate"):
+                method = "phase" if null_mode.endswith("_phase") else "block"
+                return smooth_surrogate_matrix(
+                    flux_mat,
+                    ctrl_vec,
+                    rng_n,
+                    method=method,
+                    residualize=bool(surrogate_residualize),
+                    bandwidth_frac=bandwidth_frac,
+                    block_frac=block_frac,
+                )
+            perm = _permute_rows_null(
+                len(flux_mat), rng_n, null_mode=null_mode
+            )
+            return flux_mat[perm]
+
+        def _eval_mode(mode_name: str) -> Dict[str, Any]:
+            exh = bool(exhaustive and mode_name == "uniform")
+            scan_kw = dict(
+                aggregation=aggregation,
+                topk=topk,
+                exhaustive=exh,
+                detail_top=detail_top,
+                min_group_frac=min_group_frac,
+                tie_safe=tie_safe,
+                density_correction=density_correction,
+            )
+            real_res = scan_threshold_maxsep(
+                observed_mat,
+                ctrl_vec,
+                scan_mode=mode_name,
+                n_iter=n_iter,
+                seed=seed,
+                **scan_kw,
+            )
+            real = real_res["max_separation"]
+            local_real = None
+            if local_scan:
+                local_real = scan_threshold_local(
+                    observed_mat,
+                    ctrl_vec,
+                    aggregation=aggregation,
+                    topk=topk,
+                    tie_safe=tie_safe,
+                    density_correction=density_correction,
+                )
+                for entry in local_real.get("scales", []):
+                    entry["top_fluxes"] = [
+                        flux_names[j]
+                        for j in entry.get("top_flux_indices", [])
+                    ]
+                if local_real.get("best_overall"):
+                    bo = local_real["best_overall"]
+                    bo["top_fluxes"] = [
+                        flux_names[j] for j in bo.get("top_flux_indices", [])
+                    ]
+            null_scores: List[float] = []
+            null_local_scores: List[float] = []
+            _moments_null_audit = []
+            if real is not None:
+
+                def _one_null(s):
+                    rng_n = np.random.default_rng(s)
+                    null_mat = _null_matrix(rng_n)
+                    nr = scan_threshold_maxsep(
+                        null_mat,
+                        ctrl_vec,
+                        scan_mode=mode_name,
+                        n_iter=n_iter,
+                        seed=s,
+                        **{**scan_kw, "detail_top": 0},
+                    )
+                    local_value = None
+                    _moments_local_contract = None
+                    if local_scan:
+                        nl = scan_threshold_local(
+                            null_mat,
+                            ctrl_vec,
+                            aggregation=aggregation,
+                            topk=topk,
+                            tie_safe=tie_safe,
+                            density_correction=density_correction,
+                        )
+                        local_value = nl["max_separation"]
+                        _moments_local_contract = [
+                            {
+                                "window_n": sc["window_n"],
+                                "numeric_contract": sc.get(
+                                    "s61_numeric_contract"
+                                ),
+                            }
+                            for sc in nl.get("scales", [])
+                        ]
+                    return (
+                        nr["max_separation"],
+                        local_value,
+                        {
+                            "seed": int(s),
+                            "global_score": nr["max_separation"],
+                            "local_score": local_value,
+                            "global_contract": nr.get("s61_numeric_contract"),
+                            "local_contract": _moments_local_contract,
+                        },
+                    )
+
+                seeds = range(seed, seed + n_nulls)
+                if jobs == 1:
+                    pairs = list(map(_one_null, seeds))
+                else:
+                    with ThreadPoolExecutor(max_workers=jobs) as pool:
+                        pairs = list(pool.map(_one_null, seeds))
+                null_scores.extend(
+                    float(x) for x, _, _ in pairs if x is not None
+                )
+                null_local_scores.extend(
+                    float(y) for _, y, _ in pairs if y is not None
+                )
+                _moments_null_audit = [a for _, _, a in pairs]
+            verdict, stats = _verdict_permutation(real, null_scores)
+            w = (
+                float(
+                    np.mean([1.0 if nv < real else 0.0 for nv in null_scores])
+                )
+                if real is not None and null_scores
+                else None
+            )
+            p_emp = (
+                float(
+                    (1 + sum(1 for nv in null_scores if nv >= real))
+                    / (len(null_scores) + 1)
+                )
+                if real is not None and null_scores
+                else None
+            )
+            top_fluxes = []
+            for det in real_res.get("d_signed_top", []):
+                j = int(det["flux_index"])
+                top_fluxes.append(
+                    {
+                        "flux": (
+                            flux_names[j]
+                            if 0 <= j < len(flux_names)
+                            else str(j)
+                        ),
+                        **{
+                            kk: det[kk]
+                            for kk in (
+                                "d_signed",
+                                "d_abs",
+                                "pre_mean",
+                                "post_mean",
+                                "delta_mean",
+                                "direction",
+                                "mean_sign_flip",
+                            )
+                        },
+                    }
+                )
+            out: Dict[str, Any] = {
+                "scan_mode": mode_name,
+                "null_mode": null_mode,
+                "aggregation": aggregation,
+                "topk": real_res.get("topk"),
+                "exhaustive": bool(real_res.get("exhaustive", False)),
+                "tie_safe": bool(tie_safe),
+                "density_correction": density_correction,
+                "density_correction_applied": real_res.get(
+                    "density_correction_applied"
+                ),
+                "grid_diagnostics": real_res.get("grid_diagnostics"),
+                "evaluable": bool(real_res.get("evaluable", real is not None)),
+                "non_evaluable_reason": real_res.get("non_evaluable_reason"),
+                "maxsep_reel": real,
+                "s61_numeric_audit": {
+                    "observed_global": real_res.get("s61_numeric_contract"),
+                    "nulls": _moments_null_audit,
+                    "scope": "SAME_STABLE_METHOD_FOR_OBSERVED_AND_NULLS",
+                },
+                "t0_pct": real_res["t0_pct"],
+                "t0_mass_pct": real_res.get("t0_mass_pct"),
+                "t0_control": real_res["t0_control"],
+                "boundary_control": real_res.get("boundary_control"),
+                "pre_control_max": real_res.get("pre_control_max"),
+                "post_control_min": real_res.get("post_control_min"),
+                "split_idx": real_res.get("split_idx"),
+                "n_candidates": real_res.get("n_candidates"),
+                "n_admissible": real_res.get("n_admissible"),
+                "edge_flag": real_res.get("edge_flag"),
+                "edge_side": real_res.get("edge_side"),
+                "candidate_edge_flag": real_res.get("candidate_edge_flag"),
+                "profile_metrics": real_res.get("profile_metrics"),
+                "width90": real_res.get("width90"),
+                "width95": real_res.get("width95"),
+                "drop_pm_0p05": real_res.get("drop_pm_0p05"),
+                "plateau_flag": real_res.get("plateau_flag"),
+                "score_mean_abs_at_t0": real_res.get("score_mean_abs_at_t0"),
+                "score_topk_at_t0": real_res.get("score_topk_at_t0"),
+                "top_fluxes": top_fluxes,
+                "sign_summary": real_res.get("sign_summary"),
+                "verdict": verdict,
+                "stats": stats,
+                "p_empirique_sup": p_emp,
+                "poids_evidence": w,
+                "controle_jamais_analyse": True,
+                "copies_exactes_par_groupe": duplicate_names,
+                "grouping": grouping,
+                "nul_exploratoire": True,
+                "residualize_real_and_null": bool(surrogate_residualize),
+                "bandwidth_frac_physical": (
+                    bandwidth_frac
+                    if null_mode.startswith("smooth_surrogate")
+                    else None
+                ),
+                "block_frac_physical": (
+                    block_frac
+                    if null_mode.startswith("smooth_surrogate")
+                    else None
+                ),
+            }
+            if local_scan and local_real is not None:
+                lverdict, lstats = _verdict_permutation(
+                    local_real["max_separation"], null_local_scores
+                )
+                out["local_scan"] = {
+                    **local_real,
+                    "verdict": lverdict,
+                    "stats": lstats,
+                    "p_empirique_sup": (
+                        float(
+                            (
+                                1
+                                + sum(
+                                    1
+                                    for nv in null_local_scores
+                                    if nv >= local_real["max_separation"]
+                                )
+                            )
+                            / (len(null_local_scores) + 1)
+                        )
+                        if local_real["max_separation"] is not None
+                        and null_local_scores
+                        else None
+                    ),
+                }
+            return out
+
+        res_main = _eval_mode(scan_mode)
+        if compare_harmonic:
+            alt = "harmonic" if scan_mode == "uniform" else "uniform"
+            res_main["ablation_comparative"] = _eval_mode(alt)
+        results[ctrl] = res_main
+
+    if len(controls) > 1:
+        eval_controls = [
+            c for c in controls if results[c]["p_empirique_sup"] is not None
+        ]
+        qvals = benjamini_hochberg(
+            [results[c]["p_empirique_sup"] for c in eval_controls]
+        )
+        for c in controls:
+            results[c]["q_bh"] = None
+        for c, qv in zip(eval_controls, qvals):
+            results[c]["q_bh"] = float(qv)
+
+    return {
+        "mode": "axe-externe-memoire",
+        "version": VERSION,
+        "source": src_label,
+        "controle_principal": control,
+        "scan_mode_defaut": scan_mode,
+        "aggregation": aggregation,
+        "topk": int(topk),
+        "exhaustive": bool(exhaustive),
+        "min_group_frac": float(min_group_frac),
+        "tie_safe": bool(tie_safe),
+        "density_correction": density_correction,
+        "local_scan": bool(local_scan),
+        "null_mode": null_mode,
+        "rotations": bool(rotations),
+        "n_nuls_par_controle": int(n_nulls),
+        "hygiene_principal": hygiene_principal,
+        "ecritures_disque_temporaires": 0,
+        "duree_s": round(time.perf_counter() - t0, 4),
+        "resultats": results,
+    }
+# Familles, trois verdicts, cassure — familles un vote, lien/cassure/régime, cassure deux étages.
+
+def base_spline_df(z, df):
+    """Base spline naturelle de dimension df sur z dans [0,1]."""
+    z = np.asarray(z, dtype=float)
+    df = int(df)
+    if df < 3:
+        raise ValueError("df>=3")
+    knots = np.linspace(0.0, 1.0, df + 1)[1:-1]  # df-1 noeuds intérieurs
+
+    def d(knot, last):
+        num = np.maximum(z - knot, 0.0) ** 3 - np.maximum(z - last, 0.0) ** 3
+        return num / (last - knot)
+
+    cols = [np.ones_like(z), z]
+    for knot in knots[:-1]:
+        cols.append(d(knot, knots[-1]) - d(knots[-2], knots[-1]))
+    return np.column_stack(cols)
+
+def cassure_etape1(ctrl, Y, seed=0, n_perm=199, dfs=(4, 6, 8, 12)):
+    """Cassure v2 : df spline choisi par BIC avant marche/charnière,
+    décision deltaBIC>10 ET p permutation par blocs circulaires <0,05.
+    La p permutation simple est aussi rapportée."""
+    ctrl = np.asarray(ctrl, dtype=float)
+    Y = np.asarray(Y, dtype=float)
+    if Y.ndim == 1:
+        Y = Y[:, None]
+    order = np.argsort(ctrl, kind="stable")
+    c = ctrl[order]
+    y = Y[order]
+    n, n_fam = y.shape
+    if n < 30 or n_fam == 0 or np.ptp(c) == 0:
+        return {"decision": "NON_EVALUABLE", "reason": "n<30 ou contrôle constant"}
+    z = (c - c.min()) / np.ptp(c)
+    n_total = n * n_fam
+    best_df, best_bic, best_q, best_yres, best_rss = None, None, None, None, None
+    bic_by_df = {}
+    for df in dfs:
+        if df >= n // 5:
+            continue
+        basis = base_spline_df(z, df)
+        q, _ = np.linalg.qr(basis)
+        y_res = y - q @ (q.T @ y)
+        rss = float(np.sum(y_res ** 2))
+        k = n_fam * df + n_fam
+        bic = n_total * np.log(max(rss, 1e-300) / n_total) + k * np.log(n_total)
+        bic_by_df[int(df)] = float(bic)
+        if best_bic is None or bic < best_bic:
+            best_df, best_bic, best_q, best_yres, best_rss = df, bic, q, y_res, rss
+    q, y_res, rss_a, bic_a = best_q, best_yres, best_rss, best_bic
+    lo = max(6, int(np.ceil(0.08 * n)))
+    hi = min(n - 6, int(np.floor(0.92 * n)))
+    step_idx = max(1, n // 80)
+    splits = list(range(lo, hi + 1, step_idx))
+    if not splits:
+        return {"decision": "NON_EVALUABLE", "reason": "aucun seuil admissible"}
+    vecs, meta = [], []
+    for s in splits:
+        for kind, v in (("marche", (np.arange(n) >= s).astype(float)),
+                        ("pente", np.maximum(z - z[s], 0.0))):
+            v_res = v - q @ (q.T @ v)
+            denom = float(v_res @ v_res)
+            if denom <= 1e-12:
+                continue
+            vecs.append(v_res / np.sqrt(denom))
+            meta.append((kind, s))
+    V = np.column_stack(vecs)
+    proj = V.T @ y_res
+    explained = np.sum(proj ** 2, axis=1)
+    best = int(np.argmax(explained))
+    kind, split = meta[best]
+    rss_best = max(rss_a - float(explained[best]), 1e-300)
+    k_a = n_fam * best_df + n_fam
+    k_b = k_a + n_fam + 1
+    bic_b = n_total * np.log(rss_best / n_total) + k_b * np.log(n_total)
+    delta_bic = float(bic_a - bic_b)
+
+    block_len = max(5, int(round(n ** (1.0 / 3.0))))
+    rng = np.random.default_rng(seed)
+    count_block = 0
+    count_simple = 0
+    n_blocks = int(np.ceil(n / block_len))
+    for _ in range(int(n_perm)):
+        # blocs circulaires : départ aléatoire, blocs permutés
+        start = int(rng.integers(0, n))
+        idx_circ = (start + np.arange(n_blocks * block_len)) % n
+        blocks = idx_circ.reshape(n_blocks, block_len)
+        perm_blocks = blocks[rng.permutation(n_blocks)].ravel()[:n]
+        proj_p = V.T @ y_res[perm_blocks]
+        expl_p = float(np.max(np.sum(proj_p ** 2, axis=1)))
+        bic_p = n_total * np.log(max(rss_a - expl_p, 1e-300) / n_total) + k_b * np.log(n_total)
+        if float(bic_a - bic_p) >= delta_bic:
+            count_block += 1
+        perm = rng.permutation(n)
+        proj_s = V.T @ y_res[perm]
+        expl_s = float(np.max(np.sum(proj_s ** 2, axis=1)))
+        bic_s = n_total * np.log(max(rss_a - expl_s, 1e-300) / n_total) + k_b * np.log(n_total)
+        if float(bic_a - bic_s) >= delta_bic:
+            count_simple += 1
+    p_block = (1 + count_block) / (1 + int(n_perm))
+    p_simple = (1 + count_simple) / (1 + int(n_perm))
+    decision = "CASSURE" if (delta_bic > 10.0 and p_block < 0.05) else "PAS_DE_CASSURE_DEMONTREE"
+    return {
+        "decision": decision, "kind": kind,
+        "threshold_control": float(c[split]),
+        "threshold_pct": float(100.0 * split / n),
+        "split_idx": int(split), "delta_bic": delta_bic,
+        "df_spline_choisi": int(best_df), "bic_par_df": bic_by_df,
+        "bic_smooth": float(bic_a), "bic_best": float(bic_b),
+        "p_permutation_blocs": float(p_block),
+        "p_permutation_simple": float(p_simple),
+        "block_len": int(block_len), "n_perm": int(n_perm),
+        "rule": "deltaBIC>10 et p_bloc<0,05 (dev2 gelée)",
+        "version": VERSION,
+    }
+
+def surrogat_iaaft_residus(y_res, rng, n_iter=20):
+    """Surrogat IAAFT multivarié : mêmes phases aléatoires pour toutes
+    les familles (cohérence croisée préservée), amplitudes spectrales
+    originales, distribution exacte par appariement de rangs."""
+    y = np.asarray(y_res, dtype=float)
+    n, n_fam = y.shape
+    amps = np.abs(np.fft.rfft(y, axis=0))
+    sorted_vals = np.sort(y, axis=0)
+    # phases initiales conjointes
+    phases = rng.uniform(0.0, 2.0 * np.pi, size=(amps.shape[0], 1))
+    phases[0] = 0.0
+    if n % 2 == 0:
+        phases[-1] = 0.0
+    spec = amps * np.exp(1j * phases)
+    surr = np.fft.irfft(spec, n=n, axis=0)
+    for _ in range(int(n_iter)):
+        # appariement de rangs : distribution exacte
+        ranks = np.argsort(np.argsort(surr, axis=0), axis=0)
+        surr = np.take_along_axis(sorted_vals, ranks, axis=0)
+        # réimposer les amplitudes spectrales, garder les phases
+        spec = np.fft.rfft(surr, axis=0)
+        phase = np.angle(spec)
+        surr = np.fft.irfft(amps * np.exp(1j * phase), n=n, axis=0)
+    ranks = np.argsort(np.argsort(surr, axis=0), axis=0)
+    return np.take_along_axis(sorted_vals, ranks, axis=0)
+
+ARCHIVE_PARENT_SHA256 = (
+    "f89401dc3e894aa3c42a909b67e0fb75baa36d65d9d2024ffe09a8ec3fa70464"
+)
+
+FAMILLES_DEFAUT_DECLAREES = (
+    ("m", "abs_m", "m2", "m4"),
+    ("mz2", "m4", "binder"),
+    ("energy", "e2"),
+)
+
+def familles_defaut(flux_names, declared=None):
+    """Familles déclarées ou défauts dérivés connus ; chaque flux une fois."""
+    names = list(flux_names)
+    if declared:
+        fams = []
+        seen = set()
+        for fam in declared:
+            keep = [f for f in fam if f in names and f not in seen]
+            if keep:
+                fams.append(keep)
+                seen.update(keep)
+        for f in names:
+            if f not in seen:
+                fams.append([f])
+        return fams
+    fams = []
+    seen = set()
+    for group in FAMILLES_DEFAUT_DECLAREES:
+        keep = [f for f in group if f in names and f not in seen]
+        # m4 appartient à la première famille présente seulement.
+        if len(keep) >= 2:
+            fams.append(keep)
+            seen.update(keep)
+    for f in names:
+        if f not in seen:
+            fams.append([f])
+    return fams
+
+def familles_agreger(header, mat, control, declared=None):
+    """Agrège par famille : standardisation, signes alignés, moyenne."""
+    header = list(header)
+    mat = np.asarray(mat, dtype=float)
+    c_idx = header.index(control)
+    flux_names = [h for i, h in enumerate(header) if i != c_idx]
+    flux = mat[:, [i for i in range(len(header)) if i != c_idx]]
+    if not np.isfinite(mat).all():
+        raise ValueError("Valeurs non finies: refus sans compaction")
+    fams = familles_defaut(flux_names, declared)
+    cols = []
+    fam_names = []
+    detail = []
+    for fam in fams:
+        idx = [flux_names.index(f) for f in fam]
+        x = flux[:, idx].astype(float)
+        mu = x.mean(axis=0)
+        sd = x.std(axis=0)
+        sd = np.where(sd > 0, sd, 1.0)
+        z = (x - mu) / sd
+        signs = np.ones(len(fam))
+        for _ in range(5):
+            score = (z * signs).mean(axis=1)
+            if np.std(score) == 0:
+                break
+            new_signs = signs.copy()
+            for j in range(len(fam)):
+                c = np.corrcoef(z[:, j], score)[0, 1]
+                if np.isfinite(c) and c < 0:
+                    new_signs[j] = -signs[j]
+            if np.array_equal(new_signs, signs):
+                break
+            signs = new_signs
+        score = (z * signs).mean(axis=1)
+        s_sd = np.std(score)
+        if s_sd > 0:
+            score = score / s_sd
+        cols.append(score)
+        fam_names.append("+".join(fam))
+        detail.append({"family": fam, "signs": signs.tolist()})
+    return {
+        "control_values": mat[:, c_idx],
+        "family_names": fam_names,
+        "families": detail,
+        "Y": np.column_stack(cols) if cols else np.empty((len(mat), 0)),
+        "n_flux": len(flux_names),
+        "n_families": len(fams),
+    }
+
+def base_spline(z):
+    """Base spline naturelle de dimension 4 sur z dans [0,1]."""
+    z = np.asarray(z, dtype=float)
+    knots = np.array([0.25, 0.5, 0.75])
+
+    def d(knot, last):
+        num = np.maximum(z - knot, 0.0) ** 3 - np.maximum(z - last, 0.0) ** 3
+        return num / (last - knot)
+
+    cols = [np.ones_like(z), z]
+    for knot in knots[:-1]:
+        cols.append(d(knot, knots[-1]) - d(knots[-2], knots[-1]))
+    return np.column_stack(cols)
+
+def cassure_spline(ctrl, Y, seed=0, n_perm=199):
+    """Cassure au-delà d'une pente douce : marche ou changement de pente.
+
+    Modèle A : spline naturelle df4 par famille. Modèle B : A + marche au
+    seuil. Modèle C : A + charnière au seuil. Seuil partagé balayé entre
+    8 % et 92 %. Décision gelée : deltaBIC > 10 ET p de permutation des
+    résidus (lignes conjointes) < 0,05.
+    """
+    ctrl = np.asarray(ctrl, dtype=float)
+    Y = np.asarray(Y, dtype=float)
+    if Y.ndim == 1:
+        Y = Y[:, None]
+    order = np.argsort(ctrl, kind="stable")
+    c = ctrl[order]
+    y = Y[order]
+    n, n_fam = y.shape
+    if n < 30 or n_fam == 0 or np.ptp(c) == 0:
+        return {"decision": "NON_EVALUABLE", "reason": "n<30 ou contrôle constant"}
+    z = (c - c.min()) / np.ptp(c)
+    basis = base_spline(z)
+    q, _ = np.linalg.qr(basis)
+    y_res = y - q @ (q.T @ y)
+    rss_a = float(np.sum(y_res ** 2))
+    lo = max(6, int(np.ceil(0.08 * n)))
+    hi = min(n - 6, int(np.floor(0.92 * n)))
+    step_idx = max(1, n // 80)
+    splits = list(range(lo, hi + 1, step_idx))
+    if not splits:
+        return {"decision": "NON_EVALUABLE", "reason": "aucun seuil admissible"}
+
+    def candidates():
+        vecs = []
+        meta = []
+        for s in splits:
+            v_step = (np.arange(n) >= s).astype(float)
+            v_hinge = np.maximum(z - z[s], 0.0)
+            for kind, v in (("marche", v_step), ("pente", v_hinge)):
+                v_res = v - q @ (q.T @ v)
+                denom = float(v_res @ v_res)
+                if denom <= 1e-12:
+                    continue
+                vecs.append(v_res / np.sqrt(denom))
+                meta.append((kind, s))
+        return np.column_stack(vecs), meta
+
+    V, meta = candidates()
+    proj = V.T @ y_res
+    explained = np.sum(proj ** 2, axis=1)
+    best = int(np.argmax(explained))
+    kind, split = meta[best]
+    rss_best = max(rss_a - float(explained[best]), 1e-300)
+    n_total = n * n_fam
+    k_a = n_fam * basis.shape[1] + n_fam
+    k_b = k_a + n_fam + 1
+    bic_a = n_total * np.log(max(rss_a, 1e-300) / n_total) + k_a * np.log(n_total)
+    bic_b = n_total * np.log(rss_best / n_total) + k_b * np.log(n_total)
+    delta_bic = float(bic_a - bic_b)
+
+    rng = np.random.default_rng(seed)
+    count_ge = 0
+    for _ in range(int(n_perm)):
+        perm = rng.permutation(n)
+        proj_p = V.T @ y_res[perm]
+        expl_p = float(np.max(np.sum(proj_p ** 2, axis=1)))
+        rss_p = max(rss_a - expl_p, 1e-300)
+        bic_p = n_total * np.log(rss_p / n_total) + k_b * np.log(n_total)
+        if float(bic_a - bic_p) >= delta_bic:
+            count_ge += 1
+    p_perm = (1 + count_ge) / (1 + int(n_perm))
+    decision = "CASSURE" if (delta_bic > 10.0 and p_perm < 0.05) else "PAS_DE_CASSURE_DEMONTREE"
+    return {
+        "decision": decision,
+        "kind": kind,
+        "threshold_control": float(c[split]),
+        "threshold_pct": float(100.0 * split / n),
+        "split_idx": int(split),
+        "delta_bic": delta_bic,
+        "bic_smooth": float(bic_a),
+        "bic_best": float(bic_b),
+        "p_permutation_residus": float(p_perm),
+        "n_perm": int(n_perm),
+        "rss_smooth": rss_a,
+        "rss_best": rss_best,
+        "rule": "deltaBIC>10 et p_perm<0,05 (gelée)",
+    }
+
+def trois_verdicts(header, mat, control, seed=0, declared_families=None,
+                      with_lien=True, n_perm=199):
+    """Lien, cassure, régime : trois lectures séparées."""
+    agg = familles_agreger(header, mat, control, declared_families)
+    cassure = cassure_spline(agg["control_values"], agg["Y"], seed=seed, n_perm=n_perm)
+    lien = None
+    if with_lien:
+        res = axe_externe((list(header), np.asarray(mat, dtype=float)), control,
+                          seed=seed, n_nulls=200, null_mode="permute",
+                          rotations=False, jobs=2)
+        r = res["resultats"][control]
+        lien = {
+            "decision": "LIEN" if (r.get("p_empirique_sup") is not None
+                                   and r["p_empirique_sup"] < 0.05) else "PAS_DE_LIEN_DEMONTRE",
+            "verdict_axe_historique": r.get("verdict"),
+            "maxsep": r.get("maxsep_reel"),
+            "threshold_control": r.get("boundary_control"),
+            "p_permutation": r.get("p_empirique_sup"),
+            "plateau": r.get("plateau_flag"),
+            "width90": r.get("width90"),
+        }
+    return {
+        "version_private_next": VERSION,
+        "parent_sha256": ARCHIVE_PARENT_SHA256,
+        "control": control,
+        "n": int(len(agg["control_values"])),
+        "n_flux": agg["n_flux"],
+        "n_families": agg["n_families"],
+        "families": agg["families"],
+        "LIEN": lien,
+        "CASSURE": cassure,
+        "REGIME": {"decision": "NOT_ESTABLISHED",
+                   "reason": "référence 4 et régime physique non démontrés par ce test"},
+        "aucun_verdict_global": True,
+    }
+
+def familles_rotations(header, mat, control, seed=0, declared_families=None):
+    """Rotations entre familles agrégées seulement (chantier 3)."""
+    agg = familles_agreger(header, mat, control, declared_families)
+    fam_header = [control] + agg["family_names"]
+    fam_mat = np.column_stack([agg["control_values"], agg["Y"]])
+    res = axe_externe((fam_header, fam_mat), control, seed=seed, n_nulls=200,
+                      null_mode="permute", rotations=True, jobs=2)
+    rows = {}
+    for ctrl, r in res["resultats"].items():
+        rows[ctrl] = {"verdict": r.get("verdict"), "maxsep": r.get("maxsep_reel"),
+                      "threshold": r.get("boundary_control"),
+                      "p": r.get("p_empirique_sup")}
+    return {"families": agg["families"], "rotations_familles": rows}
+
+def route_axe(argv=None):
+    """Route canonique --axe, contrat en gouvernance."""
+    ap = argparse.ArgumentParser(
+        description="Atelier privé : trois verdicts séparés (lien/cassure/régime)")
+    ap.add_argument("--input", required=True)
+    ap.add_argument("--control", required=True)
+    ap.add_argument("--seed", type=int, default=20261227)
+    ap.add_argument("--output")
+    ap.add_argument("--families-json", help='ex. [["m","abs_m","m2","m4"]]')
+    ap.add_argument("--no-lien", action="store_true")
+    ap.add_argument("--rotations-familles", action="store_true")
+    q = ap.parse_args(argv)
+    header, mat = charger_tableau(q.input)
+    declared = json.loads(q.families_json) if q.families_json else None
+    out = trois_verdicts(header, mat, q.control, seed=q.seed,
+                            declared_families=declared,
+                            with_lien=not q.no_lien)
+    if q.rotations_familles:
+        out["rotations_familles"] = familles_rotations(
+            header, mat, q.control, seed=q.seed, declared_families=declared)
+    emettre(out, q.output)
+    return 0
+
+def axe_autotest():
+    """Autotest logiciel axe, aucun verdict scientifique."""
+    rng = np.random.default_rng(20261227)
+    n = 400
+    ctrl = np.linspace(0.0, 1.0, n)
+    tests = {}
+    # Pente douce pure : pas de cassure attendue.
+    y_smooth = np.column_stack([
+        1.0 / (1.0 + np.exp(-5.0 * (ctrl - 0.5))) + rng.normal(0, 0.3, n),
+        -1.0 / (1.0 + np.exp(-5.0 * (ctrl - 0.5))) + rng.normal(0, 0.3, n),
+    ])
+    r = cassure_spline(ctrl, y_smooth, seed=1, n_perm=99)
+    tests["pente_douce_pas_de_cassure"] = r["decision"] != "CASSURE"
+    # Vraie marche : cassure attendue près de 0,5.
+    y_step = np.column_stack([
+        (ctrl >= 0.5).astype(float) + rng.normal(0, 0.3, n),
+        -(ctrl >= 0.5).astype(float) + rng.normal(0, 0.3, n),
+    ])
+    r2 = cassure_spline(ctrl, y_step, seed=1, n_perm=99)
+    tests["marche_cassure"] = r2["decision"] == "CASSURE"
+    tests["marche_localisation"] = abs(r2["threshold_control"] - 0.5) < 0.05
+    fams = familles_defaut(["m", "abs_m", "m2", "m4", "energy", "e2"])
+    tests["familles_derivees"] = ["m", "abs_m", "m2", "m4"] in fams and ["energy", "e2"] in fams
+    return {"all_passed": all(tests.values()), "passed": sum(tests.values()),
+            "total": len(tests), "checks": tests,
+            "scope": "next_logiciel_seulement"}
+
+CASSURE_LAG1_SEUIL = 0.2  # gelé au protocole dev7, ne pas régler
+
+def lag1_moyen(residus):
+    """Lag-1 moyen (signé) par famille des résidus, ordre du contrôle."""
+    r = np.asarray(residus, dtype=float)
+    if r.ndim == 1:
+        r = r[:, None]
+    vals = []
+    for j in range(r.shape[1]):
+        v = r[:, j] - np.mean(r[:, j])
+        denom = float(v @ v)
+        vals.append(float(v[:-1] @ v[1:]) / denom if denom > 0 else 0.0)
+    return float(np.mean(vals)), [float(v) for v in vals]
+
+def cassure_deux_etages(ctrl, Y, seed=0, n_perm=99, dfs=(4, 6, 8, 12),
+                  iaaft_iter=20):
+    """Cassure deux étages (dev7 A, protocole gelé 2026-12-27).
+
+    Étage 1 : cassure_etape1 (spline df par BIC, deltaBIC, blocs).
+    Lag-1 moyen des résidus du modèle lisse (même ajustement que v2,
+    recalculé ici sans modifier v2) : si <= 0,2, la décision v2
+    tranche. Si > 0,2 et deltaBIC > 10, étage 2 : surrogats IAAFT
+    des résidus dont la composante ajustée (marche ou pente au
+    meilleur seuil) est retirée ; décision CASSURE si p_iaaft < 0,05.
+    Le p_bloc v2 est rapporté mais ne bloque pas l'étage 2 : le nul
+    IAAFT est le nul sensible à la corrélation, le double verrou
+    blocs+IAAFT était la conservativité mesurée en dev3. Si
+    deltaBIC <= 10, pas de cassure, IAAFT sauté (comme v3).
+    """
+    etape1 = cassure_etape1(ctrl, Y, seed=seed, n_perm=n_perm, dfs=dfs)
+    if etape1.get("decision") == "NON_EVALUABLE":
+        out = dict(etape1)
+        out.update({"version": VERSION, "etage": 0,
+                    "rule": "non évaluable à l'étage 1 (v2)"})
+        return out
+    # Réajustement identique à v2 pour obtenir résidus et composante.
+    ctrl_a = np.asarray(ctrl, dtype=float)
+    Y_a = np.asarray(Y, dtype=float)
+    if Y_a.ndim == 1:
+        Y_a = Y_a[:, None]
+    order = np.argsort(ctrl_a, kind="stable")
+    c = ctrl_a[order]
+    y = Y_a[order]
+    n, n_fam = y.shape
+    z = (c - c.min()) / np.ptp(c)
+    n_total = n * n_fam
+    best = None
+    for df in dfs:
+        if df >= n // 5:
+            continue
+        basis = base_spline_df(z, df)
+        q, _ = np.linalg.qr(basis)
+        y_res = y - q @ (q.T @ y)
+        rss = float(np.sum(y_res ** 2))
+        k = n_fam * df + n_fam
+        bic = n_total * np.log(max(rss, 1e-300) / n_total) + k * np.log(n_total)
+        if best is None or bic < best[1]:
+            best = (df, bic, q, y_res, rss)
+    best_df, bic_a, q, y_res, rss_a = best
+    lag1, lag1_par_famille = lag1_moyen(y_res)
+    out = dict(etape1)
+    out.update({
+        "version": VERSION,
+        "version_etage1": etape1.get("version"),
+        "lag1_residus_lisses": lag1,
+        "lag1_par_famille": lag1_par_famille,
+        "lag1_seuil_gele": CASSURE_LAG1_SEUIL,
+        "decision_v2": etape1["decision"],
+    })
+    if lag1 <= CASSURE_LAG1_SEUIL:
+        out.update({"etage": 1, "p_iaaft": None, "perm_iaaft_calculees": False,
+                    "rule": "lag1<=0,2 : décision v2 tranche "
+                            "(deltaBIC>10 et p_bloc<0,05)"})
+        return out
+    if etape1["delta_bic"] <= 10.0 or int(n_perm) == 0:
+        out.update({"etage": 2, "decision": "PAS_DE_CASSURE_DEMONTREE",
+                    "p_iaaft": 1.0, "perm_iaaft_calculees": False,
+                    "rule": "lag1>0,2 mais deltaBIC<=10 : pas de cassure, "
+                            "IAAFT sauté"})
+        return out
+    lo = max(6, int(np.ceil(0.08 * n)))
+    hi = min(n - 6, int(np.floor(0.92 * n)))
+    splits = list(range(lo, hi + 1, max(1, n // 80)))
+    vecs, meta = [], []
+    for s in splits:
+        for kind, v in (("marche", (np.arange(n) >= s).astype(float)),
+                        ("pente", np.maximum(z - z[s], 0.0))):
+            v_res = v - q @ (q.T @ v)
+            denom = float(v_res @ v_res)
+            if denom <= 1e-12:
+                continue
+            vecs.append(v_res / np.sqrt(denom))
+            meta.append((kind, s))
+    V = np.column_stack(vecs)
+    proj = V.T @ y_res
+    explained = np.sum(proj ** 2, axis=1)
+    b = int(np.argmax(explained))
+    # Résidus composante retirée : le nul ne contient plus la marche.
+    residus_retires = y_res - np.outer(V[:, b], proj[b])
+    rng = np.random.default_rng(seed)
+    count = 0
+    for _ in range(int(n_perm)):
+        surr = surrogat_iaaft_residus(residus_retires, rng, n_iter=iaaft_iter)
+        expl = float(np.max(np.sum((V.T @ surr) ** 2, axis=1)))
+        if expl >= float(explained[b]):
+            count += 1
+    p_iaaft = (1 + count) / (1 + int(n_perm))
+    out.update({
+        "etage": 2,
+        "decision": "CASSURE" if p_iaaft < 0.05
+        else "PAS_DE_CASSURE_DEMONTREE",
+        "p_iaaft": float(p_iaaft),
+        "iaaft_iter": int(iaaft_iter),
+        "perm_iaaft_calculees": True,
+        "composante_retiree": meta[b][0],
+        "rule": "lag1>0,2 : IAAFT résidus composante retirée tranche "
+                "(deltaBIC>10 et p_iaaft<0,05 ; p_bloc rapporté, "
+                "non bloquant)",
+    })
+    return out
+
+def route_cassure(argv=None):
+    """Route canonique --cassure, contrat en gouvernance."""
+    ap = argparse.ArgumentParser(
+        description="Cassure deux étages (v2 puis IAAFT marche "
+                    "retirée si lag1>0,2), trois verdicts séparés")
+    ap.add_argument("--input", required=True)
+    ap.add_argument("--control", required=True)
+    ap.add_argument("--seed", type=int, default=20261227)
+    ap.add_argument("--output")
+    ap.add_argument("--no-lien", action="store_true")
+    q = ap.parse_args(argv)
+    header, mat = charger_tableau(q.input)
+    agg = familles_agreger(header, mat, q.control)
+    out = {
+        "version": VERSION, "control": q.control,
+        "n": int(len(agg["control_values"])),
+        "n_flux": agg["n_flux"], "n_families": agg["n_families"],
+        "families": agg["families"],
+        "CASSURE_V4": cassure_deux_etages(agg["control_values"], agg["Y"],
+                                    seed=q.seed),
+        "REGIME": {"decision": "NOT_ESTABLISHED"},
+    }
+    if not q.no_lien:
+        res = axe_externe((list(header), np.asarray(mat, dtype=float)),
+                          q.control, seed=q.seed, n_nulls=200,
+                          null_mode="permute", rotations=False, jobs=2)
+        r = res["resultats"][q.control]
+        out["LIEN"] = {
+            "decision": "LIEN" if (r.get("p_empirique_sup") is not None
+                                   and r["p_empirique_sup"] < 0.05)
+            else "PAS_DE_LIEN_DEMONTRE",
+            "maxsep": r.get("maxsep_reel"),
+            "threshold_control": r.get("boundary_control"),
+            "p_permutation": r.get("p_empirique_sup"),
+        }
+    emettre(out, q.output)
+    return 0
+
+def cassure_autotest():
+    """Autotest logiciel cassure, aucun verdict scientifique."""
+    rng = np.random.default_rng(20261227)
+    tests = {}
+    n = 400
+    ctrl = np.linspace(0.0, 1.0, n)
+    # lag1 exact sur série alternée : corrélation -1
+    alt = np.tile([1.0, -1.0], 200)
+    tests["lag1_alterne"] = abs(lag1_moyen(alt)[0] + 1.0) < 0.01
+    # bruit iid pur : étage 1, pas de cassure
+    y_iid = rng.normal(0, 0.5, size=(n, 2))
+    r = cassure_deux_etages(ctrl, y_iid, seed=1)
+    tests["iid_etage1_pas_de_cassure"] = (
+        r["etage"] == 1 and r["decision"] != "CASSURE")
+    # marche iid : cassure (quel que soit l'étage déclenché)
+    y_step = np.column_stack([
+        (ctrl >= 0.5).astype(float) + rng.normal(0, 0.3, n),
+        -(ctrl >= 0.5).astype(float) + rng.normal(0, 0.3, n)])
+    r = cassure_deux_etages(ctrl, y_step, seed=1)
+    tests["marche_iid_cassure"] = r["decision"] == "CASSURE"
+    # AR(1) pur fort, pas de marche : étage 2 déclenché, refusé
+    e = rng.normal(size=n)
+    ar = np.zeros(n)
+    for i in range(1, n):
+        ar[i] = 0.8 * ar[i - 1] + e[i]
+    r = cassure_deux_etages(ctrl, np.column_stack([ar, -ar]), seed=1)
+    tests["ar_pur_etage2_refuse"] = (
+        r["lag1_residus_lisses"] > CASSURE_LAG1_SEUIL
+        and r["decision"] != "CASSURE")
+    # marche + bruit AR(1) : étage 2, cassure retrouvée
+    e2 = rng.normal(0, 0.3, size=(n, 2))
+    noise = np.zeros((n, 2))
+    for i in range(1, n):
+        noise[i] = 0.5 * noise[i - 1] + np.sqrt(0.75) * e2[i]
+    y_step_ar = np.column_stack([
+        (ctrl >= 0.5).astype(float), -(ctrl >= 0.5).astype(float)]) + noise
+    r = cassure_deux_etages(ctrl, y_step_ar, seed=1)
+    tests["marche_ar_etage2_cassure"] = (
+        r["etage"] == 2 and r["decision"] == "CASSURE")
+    return {"all_passed": all(tests.values()), "passed": sum(tests.values()),
+            "total": len(tests), "checks": tests,
+            "scope": "cassure_logiciel_seulement"}
+# Qualification unique avant mesure — un verdict qualifié/non, raisons, intégrité source.
+
+def _qualification_entier(value, name, low, high):
+    """Entier de qualification borné ou refus."""
+    if (isinstance(value, (bool, np.bool_))
+            or not isinstance(value, (int, np.integer))
+            or not low <= int(value) <= high):
+        raise ValueError(f"{name}: integer between {low} and {high} required")
+    return int(value)
+
+def _qualification_fini(value, name, low, high):
+    """Flottant fini de qualification ou refus."""
+    if isinstance(value, (bool, np.bool_)):
+        raise ValueError(f"{name}: numeric parameter required")
+    try:
+        v = float(value)
+    except (TypeError, ValueError, OverflowError):
+        raise ValueError(f"{name}: numeric parameter required") from None
+    if not math.isfinite(v) or not low <= v <= high:
+        raise ValueError(
+            f"{name}: finite value between {low} and {high} required")
+    return v
+
+def qualification(header, mat, column=None, order="undeclared",
+                     dt=None, clock_provenance=None, cutoff=None,
+                     theiler_samples=None, n_null=0, seed=0,
+                     alpha=0.05, exchangeability="undeclared",
+                     null_kinds=None):
+    """Un seul verdict qualifie/non + raisons, avant C1-C5.
+
+    Contrôles, dans l'ordre : support, intégrité source (avertissement),
+    contrat de nul, temps et unités, sélection prospective sans fuite,
+    fenêtre Theiler, support D2 (avertissement). Les avertissements
+    qualifient la source ou un champ, pas le droit de mesurer.
+    """
+    header = list(header)
+    mat = np.asarray(mat, dtype=float)
+    if mat.ndim == 1:
+        mat = mat[:, None]
+    if mat.ndim != 2 or mat.shape[1] != len(header):
+        raise ValueError("qualification : matrice 2D alignée sur l'en-tête")
+    if len(set(header)) != len(header):
+        raise ValueError("qualification : en-têtes dupliqués refusés")
+    if column is not None:
+        idx = header.index(column)
+    else:
+        idx = 1 if len(header) > 1 and header[0] in ("step", "index", "t") else 0
+    x = mat[:, idx]
+    checks, raisons = [], []
+
+    def add(nom, ok, detail, bloquant=True):
+        checks.append({"contrat": nom, "ok": ok,
+                       "bloquant": bloquant, "detail": detail})
+        if bloquant and not ok:
+            raisons.append("%s: %s" % (nom, detail))
+
+    # 1. Support : assez de points, tous finis.
+    n = int(len(x))
+    n_finite = int(np.count_nonzero(np.isfinite(x)))
+    n_finite_all = int(np.count_nonzero(np.isfinite(mat)))
+    add("support", n >= 30 and n_finite == n
+        and n_finite_all == mat.size,
+        {"n": n, "n_finis": n_finite, "colonne": header[idx],
+         "n_finis_toutes_colonnes": n_finite_all,
+         "n_cellules": int(mat.size),
+         "colonnes_non_finies": [header[j] for j in range(len(header))
+                                  if not np.isfinite(mat[:, j]).all()],
+         "constant": bool(n and np.ptp(x[np.isfinite(x)]) == 0)
+         if n_finite else None})
+
+    # 2. Intégrité de la source, avertissement nommé.
+    try:
+        seal = integrite_source()
+        add("integrite_source", bool(seal.get("verified")), seal,
+            bloquant=False)
+    except Exception as exc:
+        add("integrite_source", False,
+            "%s: %s" % (type(exc).__name__, exc), bloquant=False)
+
+    # 3. Contrat de nul : permutation seulement si échangeabilité déclarée.
+    try:
+        nn = _qualification_entier(n_null, "n_null", 0, 199)
+        sd = _qualification_entier(seed, "seed", 0, 2**63 - 1)
+        al = _qualification_fini(alpha, "alpha", np.nextafter(0.0, 1.0),
+                         np.nextafter(1.0, 0.0))
+        if exchangeability not in ("undeclared", "iid"):
+            raise ValueError("exchangeability must be undeclared or iid")
+        kinds = ([str(k).lower() for k in null_kinds]
+                 if null_kinds is not None else ["permutation"])
+        if nn and any("permut" in k for k in kinds)\
+                and exchangeability != "iid":
+            raise ValueError(
+                "Permutation needs explicit IID exchangeability; "
+                "refuse rather than assume it.")
+        add("contrat_nul", True, {
+            "family": "private_qualification" if nn else "none",
+            "n_requested": nn, "seed": sd, "alpha": al,
+            "exchangeability": exchangeability, "null_kinds": kinds,
+            "exchangeability_empirically_verified": False,
+            "scope": "Model-relative evidence under stated assumption, "
+                     "not a physical regime test",
+            "p_resolution": 1.0 / (nn + 1) if nn else None})
+    except Exception as exc:
+        add("contrat_nul", False, "%s: %s" % (type(exc).__name__, exc))
+
+    # 4. Temps et unités : dt exige ordre temporel et provenance.
+    try:
+        if order not in ("undeclared", "ordered_time", "unordered"):
+            raise ValueError("order: undeclared, ordered_time or unordered")
+        dtv = None
+        if dt is not None:
+            dtv = _qualification_fini(dt, "dt", np.nextafter(0.0, 1.0),
+                              np.finfo(float).max)
+            if (order != "ordered_time"
+                    or not isinstance(clock_provenance, str)
+                    or not clock_provenance.strip()):
+                raise ValueError(
+                    "dt requires ordered_time and explicit clock provenance")
+        add("temps_unites", True, {
+            "order": order, "dt": dtv,
+            "clock_provenance": clock_provenance,
+            "clock_verified": False,
+            "physical_qualification": "NOT_ESTABLISHED"})
+    except Exception as exc:
+        add("temps_unites", False, "%s: %s" % (type(exc).__name__, exc))
+
+    # 5. Sélection prospective : coupure explicite, pas de fuite du futur.
+    try:
+        if cutoff is not None:
+            if order != "ordered_time":
+                raise ValueError("cutoff requires ordered_time")
+            end = _qualification_entier(cutoff, "cutoff", 1, n)
+            scope = "EXPLICIT_CUTOFF"
+        else:
+            end, scope = n, "RETROSPECTIVE_FULL_INPUT"
+        if end > 1000000:
+            raise ValueError("selected support exceeds 1000000 slots")
+        add("selection_prospective", True, {
+            "scope": scope, "start_index": 0, "end_index_exclusive": end,
+            "n_selected_slots": end,
+            "suffix_numeric_conversion":
+                "NOT_PERFORMED" if cutoff is not None else "NOT_APPLICABLE",
+            "interpretation":
+                "PREPROCESSING_RESTRICTED_TO_SELECTED_PREFIX"
+                if cutoff is not None
+                else "RETROSPECTIVE_NO_FUTURE_EXCLUSION",
+            "causal_qualification": "NOT_ESTABLISHED",
+            "physical_qualification": "NOT_ESTABLISHED"})
+    except Exception as exc:
+        add("selection_prospective", False,
+            "%s: %s" % (type(exc).__name__, exc))
+
+    # 6. Fenêtre Theiler en échantillons, seulement en temps ordonné.
+    try:
+        if theiler_samples is None:
+            detail = {"mode": "HISTORICAL_DEFAULT_UNCHANGED", "samples": None}
+        else:
+            if order != "ordered_time":
+                raise ValueError("explicit Theiler requires ordered_time")
+            count = _qualification_entier(theiler_samples, "theiler_samples", 0, 10**18)
+            detail = {"mode": "EXPLICIT_SAMPLE_STEPS", "samples": count,
+                      "exclusion": "abs_start_index_difference <= samples",
+                      "clock_verified": False}
+        add("fenetre_theiler", True, detail)
+    except Exception as exc:
+        add("fenetre_theiler", False, "%s: %s" % (type(exc).__name__, exc))
+
+    # 7. Support D2, avertissement : paires éligibles hors fenêtre.
+    try:
+        cloud = mat[np.isfinite(mat).all(axis=1)]
+        w = 2 if theiler_samples is None else int(theiler_samples)
+        m = len(cloud)
+        excl = 2 * sum(m - d for d in range(1, min(w, m - 1) + 1))
+        pairs = int(m * (m - 1) - excl) if m > 1 else 0
+        ok = m >= 24 and pairs > 0
+        add("support_D2", ok,
+            {"status": "AVAILABLE_DESCRIPTIVE" if ok
+             else "NON_ESTIMABLE_SUPPORT",
+             "value": None, "pairs_eligible_directed": pairs},
+            bloquant=False)
+    except Exception as exc:
+        add("support_D2", False, "%s: %s" % (type(exc).__name__, exc),
+            bloquant=False)
+
+    return {
+        "version": VERSION,
+        "lieu_logique": "avant C1-C5, apres la donnee",
+        "qualifie": not raisons,
+        "raisons": raisons,
+        "avertissements": [c["contrat"] for c in checks
+                           if not c["bloquant"] and not c["ok"]],
+        "checks": checks,
+        "anciens_contrats_dormants": [
+            "--s55-axis", "--s55-spectrum", "--qualified-battery",
+            "--qualified-growth", "--s57-multiflux", "--prospective"],
+        "aucun_verdict_regime": True,
+    }
+
+def route_qualification(argv=None):
+    """Route canonique --qualification, contrat en gouvernance."""
+    ap = argparse.ArgumentParser(
+        description="Qualification unique avant C1-C5, un seul verdict")
+    ap.add_argument("--input", required=True)
+    ap.add_argument("--column")
+    ap.add_argument("--order", default="undeclared",
+                    choices=["undeclared", "ordered_time", "unordered"])
+    ap.add_argument("--dt", type=float)
+    ap.add_argument("--clock-provenance")
+    ap.add_argument("--cutoff", type=int)
+    ap.add_argument("--theiler-samples", type=int)
+    ap.add_argument("--n-null", type=int, default=0)
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--alpha", type=float, default=0.05)
+    ap.add_argument("--exchangeability", default="undeclared",
+                    choices=["undeclared", "iid"])
+    ap.add_argument("--output")
+    q = ap.parse_args(argv)
+    header, mat = charger_tableau(q.input)
+    out = qualification(
+        header, mat, column=q.column, order=q.order, dt=q.dt,
+        clock_provenance=q.clock_provenance, cutoff=q.cutoff,
+        theiler_samples=q.theiler_samples, n_null=q.n_null,
+        seed=q.seed, alpha=q.alpha, exchangeability=q.exchangeability)
+    out["source"] = q.input
+    emettre(out, q.output)
+    return 0 if out["qualifie"] else 2
+
+def qualification_autotest():
+    """Autotest logiciel qualification, aucun verdict scientifique."""
+    rng = np.random.default_rng(20261227)
+    x = np.cumsum(rng.normal(size=200))
+    header = ["t", "x"]
+    mat = np.column_stack([np.arange(200, dtype=float), x])
+    ok = qualification(header, mat, column="x",
+                          order="ordered_time", dt=1.0,
+                          clock_provenance="autotest")
+    bad = qualification(header, mat[:10], column="x")
+    bad_time = qualification(header, mat, column="x", dt=1.0)
+    tests = {
+        "serie_qualifiee": bool(ok["qualifie"]),
+        "serie_courte_refusee": not bad["qualifie"] and bool(bad["raisons"]),
+        "refus_temps": not bad_time["qualifie"],
+        "contrats_presents": len(ok["checks"]) == 7,
+        "aucun_verdict_regime": ok["aucun_verdict_regime"] is True,
+    }
+    return {"all_passed": all(tests.values()),
+            "passed": sum(tests.values()), "total": len(tests),
+            "checks": tests, "scope": "qualification_logiciel_seulement"}
+
+def integrite_source():
+    """Intégrité propre : sceau section 38, pas l'ancien sceau parent."""
+    here = pathlib.Path(__file__).read_bytes()
+    import re
+    m = re.search(rb"(?m)^SCEAU_SHA256 = '([0-9a-f]{64})'$", here)
+    if not m:
+        return {"verified": False, "reason": "SCEAU_ABSENT"}
+    a, b = m.span(1)
+    got = hashlib.sha256(here[:a] + b"0" * 64 + here[b:]).hexdigest()
+    return {"verified": got == m.group(1).decode() == SCEAU_SHA256,
+            "expected": SCEAU_SHA256, "canonical_sha256": got,
+            "canonicalization": "only SCEAU_SHA256 digits zeroed",
+            "authenticity": "EXTERNAL_RAW_SHA256_REQUIRED"}
+# Classes C1-C8, ancres, garde m — C1 confinement, C4 ralentissement, champs C2/C3/C5/C6, C7 nulls simples, C8 IAAFT seul, garde anti-artefact m.
+
+ROLES_CLASSES = {
+    "C1": "confinement", "C2": "saturation-rugosite",
+    "C3": "criticite-transition", "C4": "criticite-ralentissement",
+    "C5": "dynamique-complexite", "C6": "chaos", "C7": "nulls",
+}
+
+CHAMPS_PAR_CLASSE = {"C2": "rugosite", "C3": "transition", "C5": "complexite", "C6": "chaos"}
+
+def c1_confinement(x):
+    """C1 confinement, mesures directes (formules dev8 gelées)."""
+    x = np.asarray(x, dtype=float).ravel()
+    n = len(x)
+    q, h = max(1, n // 4), max(1, n // 2)
+    std_first = float(np.std(x[:q])); std_last = float(np.std(x[-q:]))
+    # Excursion invariante par translation : écart maximal à la
+    # médiane de chaque moitié. L'origine n'a pas à être déclarée.
+    med_first = float(np.median(x[:h]))
+    med_last = float(np.median(x[h:])) if n > h else med_first
+    maxabs_first = float(np.max(np.abs(x[:h] - med_first)))
+    maxabs_last = (float(np.max(np.abs(x[h:] - med_last)))
+                   if n > h else maxabs_first)
+    sd = float(np.std(x))
+    return {
+        "ratio_ecart_type_dernier_premier_quart":
+            std_last / std_first if std_first > 0 else None,
+        "ratio_excursion_mediane_deuxieme_premiere_moitie_invariante_translation":
+            maxabs_last / maxabs_first if maxabs_first > 0 else None,
+        "moins_log_ratio_ecart_type": float(-np.log(
+            max(std_last, 1e-300) / max(std_first, 1e-300))),
+        "moins_log_ratio_etendue": float(-np.log(
+            max(maxabs_last, 1e-300) / max(maxabs_first, 1e-300))),
+        "derive_moyenne_normalisee":
+            float((np.mean(x[h:]) - np.mean(x[:h])) / sd) if sd > 0 else None,
+    }
+
+def c4_ralentissement(x):
+    """C4 ralentissement : lag-1, tau intégré, susceptibilité (variance)."""
+    x = np.asarray(x, dtype=float).ravel()
+    xc = x - np.mean(x); var = float(np.var(x))
+    lag1 = float(np.corrcoef(x[:-1], x[1:])[0, 1]) if var > 0 and len(x) > 2 else None
+    tau = None
+    if var > 0:
+        ac = np.correlate(xc, xc, "full")[len(xc) - 1:] / (len(xc) * var)
+        wmax = min(500, len(ac) - 1)
+        neg = np.where(ac[1:wmax] < 0)[0]
+        w = int(neg[0]) + 1 if len(neg) else wmax
+        tau = float(0.5 + np.sum(ac[1:w]))
+    return {"lag1": lag1, "tau_integre": tau,
+            "log_tau_integre": float(np.log(tau)) if tau and tau > 0 else None,
+            "susceptibilite_variance": var}
+
+def _entree_classe(role, champs):
+    """Entrée de classe : champs, indice descriptif."""
+    nums = [float(v) for v in champs.values()
+            if isinstance(v, (int, float)) and np.isfinite(v)]
+    entry = {"role": role, "champs": champs, "n_numeriques": len(nums)}
+    if nums:
+        entry["indice_descriptif_non_commensurable"] = float(np.median(nums))
+        entry["note_indice"] = ("médiane de champs hétérogènes, "
+            "composition variable si un champ est absent ; pas une "
+            "dimension, ne pas comparer entre classes")
+        entry["dispersion_iqr"] = [float(np.percentile(nums, 25)),
+                                    float(np.percentile(nums, 75))]
+    return entry
+
+def ancres_classes_base(x, n_null=0, seed=0, nulls=NULLS_DEFAUT):
+    """Lecture C1-C7 d'une série, sans verdict de régime.
+
+    Qualification faite par la route avant cet appel. C7 rang contre
+    nul seulement si n_null > 0. Aucune moyenne globale.
+    """
+    x = np.asarray(x, dtype=float).ravel()
+    if not np.isfinite(x).all():
+        raise ValueError("non-finis refusés, aucun filtrage silencieux")
+    n = len(x)
+    if n < 30:
+        raise ValueError("série trop courte pour la batterie")
+    battery = batterie_champs(x)
+    classes = {}
+    classes["C1"] = _entree_classe(
+        ROLES_CLASSES["C1"], c1_confinement(x))
+    for new_cls, old_cls in CHAMPS_PAR_CLASSE.items():
+        champs = {}
+        for f in CHAMPS_BATTERIE_PAR_GROUPE[old_cls]:
+            v = battery.get(f)
+            champs[f] = float(v) if isinstance(v, (int, float))\
+                and np.isfinite(v) else v
+        classes[new_cls] = _entree_classe(ROLES_CLASSES[new_cls], champs)
+        if new_cls == "C3":
+            classes["C4"] = _entree_classe(
+                ROLES_CLASSES["C4"], c4_ralentissement(x))
+    # ordre C1..C6
+    classes = {k: classes[k] for k in ("C1", "C2", "C3", "C4", "C5", "C6")}
+    c7 = {"role": ROLES_CLASSES["C7"], "n_null_par_nul": int(n_null),
+          "nulls": list(nulls) if int(n_null) > 0 else [],
+          "note": "référence transversale, qualifie les relations, "
+                  "pas une ancre d, aucun verdict"}
+    if int(n_null) > 0:
+        rng = np.random.default_rng(int(seed))
+        rang = {}
+        for kind in nulls:
+            null_series = [serie_nulle(x, kind, rng)
+                           for _ in range(int(n_null))]
+            null_batt = [batterie_champs(y) for y in null_series]
+            null_c1 = [c1_confinement(y) for y in null_series]
+            null_c4 = [c4_ralentissement(y) for y in null_series]
+            per_class = {}
+            sources = {"C1": null_c1, "C4": null_c4}
+            for cls in ("C1", "C2", "C3", "C4", "C5", "C6"):
+                champs_rang = {}
+                for f, real in classes[cls]["champs"].items():
+                    if cls in sources:
+                        vals = [d.get(f) for d in sources[cls]]
+                    else:
+                        vals = [b.get(f) for b in null_batt]
+                    champs_rang[f] = _rang_contre_nul(
+                        real if isinstance(real, float) else None, vals)
+                per_class[cls] = champs_rang
+            rang[kind] = per_class
+        c7["rang_contre_nul_par_classe"] = rang
+        c7["cout_batteries"] = 1 + len(nulls) * int(n_null)
+    classes["C7"] = c7
+    # C1/C4 : mesures hétérogènes, score nommé, pas de médiane mélangée.
+    c1 = classes["C1"]["champs"]; c4 = classes["C4"]["champs"]
+    classes["C1"]["score_confinement"] = float(np.mean([
+        c1["moins_log_ratio_ecart_type"], c1["moins_log_ratio_etendue"]]))
+    classes["C1"].pop("indice_descriptif_non_commensurable", None)
+    classes["C4"]["score_ralentissement_log_tau"] = c4["log_tau_integre"]
+    classes["C4"].pop("indice_descriptif_non_commensurable", None)
+    tension = {cls: classes[cls].get("indice_descriptif_non_commensurable")
+               for cls in ("C2", "C3", "C5", "C6")}
+    tension["C1"] = classes["C1"]["score_confinement"]
+    tension["C4"] = classes["C4"]["score_ralentissement_log_tau"]
+    tension = {k: tension[k] for k in ("C1", "C2", "C3", "C4", "C5", "C6")}
+    tension["C7"] = None
+    return {
+        "version": VERSION, "n": int(n),
+        "theorie_sha256": THEORIE_C1_C8_SHA256,
+        "classes": classes, "vecteur_tension_c1_c8_base": tension,
+        "note_vecteur_tension": ("composantes non commensurables : "
+            "score confinement log-ratio, log tau C4, indices "
+            "descriptifs médians C2/C3/C5/C6 ; ne pas comparer "
+            "entre classes"),
+        "aucune_moyenne_globale": True, "verdict_regime": None,
+        "note": ("réseau non linéaire, coexistence possible, "
+                 "référence 4 et T_log non démontrés"),
+    }
+
+GARDE_M_DEFAUT = (2, 3, 4, 5, 6, 7, 8)
+
+GARDE_M_PENTE_SUIT = (0.7, 1.3)   # pente d vs m « proche de 1 »
+
+GARDE_M_CORR_MIN = 0.9
+
+GARDE_M_INTERVALLE_SEUIL4 = (3.5, 4.5)
+
+GARDE_M_ESTIMATEURS = ("TwoNN", "LevinaBickel")
+
+GARDE_M_NULS_C7 = ("blanc", "iaaft")
+
+def _garde_m_parse(m_declared):
+    """m déclaré : entier ou itérable d'entiers, 2..32, trié unique."""
+    if isinstance(m_declared, (int, np.integer)) and not isinstance(
+            m_declared, (bool, np.bool_)):
+        vals = [int(m_declared)]
+    else:
+        try:
+            vals = list(m_declared)
+        except TypeError:
+            raise ValueError(
+                "m_declared: entier ou itérable d'entiers requis") from None
+    out = []
+    for v in vals:
+        if (isinstance(v, (bool, np.bool_))
+                or not isinstance(v, (int, np.integer))
+                or not 2 <= int(v) <= 32):
+            raise ValueError("m_declared: chaque m entier entre 2 et 32")
+        out.append(int(v))
+    out = sorted(set(out))
+    if not out:
+        raise ValueError("m_declared: au moins un m requis")
+    return out
+
+def _garde_m_cloud(x, m, retard, n_vecteurs):
+    """Nuage plongé pour la garde m."""
+    idx = (np.arange(n_vecteurs)[:, None]
+           + retard * np.arange(m)[None, :])
+    return x[idx]
+
+def _garde_m_d_par_m(x, m_list, retard=1):
+    """d(m) TwoNN/LB delay, nombre de vecteurs constant quel que soit m."""
+    x = np.asarray(x, dtype=float).ravel()
+    if not np.isfinite(x).all():
+        raise ValueError("non-finis refusés, aucun filtrage silencieux")
+    retard = _qualification_entier(retard, "retard", 1, 1000)
+    # Vecteurs constants quel que soit m, construction dev8 :
+    # n - retard*max(m) départs (1016 pour n=1024, m<=8, retard 1).
+    n_vecteurs = len(x) - retard * max(m_list)
+    if n_vecteurs < 30:
+        raise ValueError(
+            "série trop courte pour le balayage m déclaré "
+            "(vecteurs delay < 30)")
+    d = {est: {} for est in GARDE_M_ESTIMATEURS}
+    for m in m_list:
+        cloud = _garde_m_cloud(x, m, retard, n_vecteurs)
+        d["TwoNN"][str(m)] = two_nn_points(cloud)
+        d["LevinaBickel"][str(m)] = levina_bickel_cloud(cloud, k=10)
+    return d, int(n_vecteurs)
+
+def _garde_m_normalise_d(d_par_m, m_list):
+    """Accepte {est:{m:d}} ou le format dev8 {m:{est:d}}."""
+    if not isinstance(d_par_m, dict):
+        raise ValueError("d_par_m: dict requis")
+    out = {est: {} for est in GARDE_M_ESTIMATEURS}
+    if any(est in d_par_m for est in GARDE_M_ESTIMATEURS):
+        for est in GARDE_M_ESTIMATEURS:
+            src = d_par_m.get(est) or {}
+            for m in m_list:
+                v = src.get(str(m), src.get(m))
+                out[est][str(m)] = (float(v) if isinstance(
+                    v, (int, float)) and np.isfinite(v) else None)
+    else:
+        for m in m_list:
+            src = d_par_m.get(str(m), d_par_m.get(m)) or {}
+            for est in GARDE_M_ESTIMATEURS:
+                v = src.get(est)
+                out[est][str(m)] = (float(v) if isinstance(
+                    v, (int, float)) and np.isfinite(v) else None)
+    return out
+
+def _garde_m_pente(d_est, m_list):
+    """Pente OLS d vs m, corrélation, verdict suit_m (None si non testable)."""
+    pts = [(float(m), float(d_est[str(m)])) for m in m_list
+           if d_est.get(str(m)) is not None]
+    base = {"n_m_finis": len(pts), "pente_d_vs_m": None,
+            "ordonnee_origine": None, "correlation": None,
+            "suit_m": None, "testable": False}
+    if len(pts) < 3:
+        base["raison"] = ("balayage m non testable : moins de 3 valeurs "
+                          "d(m) finies, la pente ne peut pas être lue")
+        return base
+    mv = np.asarray([p[0] for p in pts])
+    dv = np.asarray([p[1] for p in pts])
+    if np.ptp(mv) == 0:
+        base["raison"] = "un seul m distinct : pente non testable"
+        return base
+    pente, ordonnee = np.polyfit(mv, dv, 1)
+    corr = (float(np.corrcoef(mv, dv)[0, 1])
+            if np.ptp(dv) > 0 else 0.0)
+    lo, hi = GARDE_M_PENTE_SUIT
+    suit = bool(lo <= float(pente) <= hi and corr >= GARDE_M_CORR_MIN)
+    base.update({"pente_d_vs_m": float(pente),
+                 "ordonnee_origine": float(ordonnee),
+                 "correlation": corr, "suit_m": suit, "testable": True,
+                 "critere_suit_m": {
+                     "pente_entre": [lo, hi],
+                     "correlation_min": GARDE_M_CORR_MIN}})
+    return base
+
+def garde_m_declaration(x=None, m_declared=GARDE_M_DEFAUT,
+                           retard=1, d_par_m=None):
+    """Déclaration m + pente d(m) par estimateur, sans alerte ni verdict.
+
+    x : série (d(m) calculé delay, retard déclaré, vecteurs constants,
+    valeurs brutes, TwoNN trim 0,10 et LevinaBickel k=10 du monolithe),
+    ou d_par_m fourni tel quel (relecture de checkpoints).
+    """
+    m_list = _garde_m_parse(m_declared)
+    retard = _qualification_entier(retard, "retard", 1, 1000)
+    n = n_vecteurs = None
+    if d_par_m is not None:
+        d = _garde_m_normalise_d(d_par_m, m_list)
+        source = "d_par_m_fourni"
+    elif x is not None:
+        xv = np.asarray(x, dtype=float).ravel()
+        if not np.isfinite(xv).all():
+            raise ValueError("non-finis refusés, aucun filtrage silencieux")
+        n = int(len(xv))
+        d, n_vecteurs = _garde_m_d_par_m(xv, m_list, retard)
+        source = "serie_delay"
+    else:
+        raise ValueError("garde_m_declaration: x ou d_par_m requis")
+    pentes = {est: _garde_m_pente(d[est], m_list)
+              for est in GARDE_M_ESTIMATEURS}
+    suit = [est for est in GARDE_M_ESTIMATEURS
+            if pentes[est]["suit_m"] is True]
+    non_testable = [est for est in GARDE_M_ESTIMATEURS
+                    if not pentes[est]["testable"]]
+    if suit:
+        statut = "ARTEFACT_M_SUSPECT"
+    elif non_testable:
+        statut = "NON_TESTABLE_M"
+    else:
+        statut = "D_NE_SUIT_PAS_M"
+    return {
+        "version": VERSION,
+        "m_declares": m_list, "retard": retard, "n": n,
+        "n_vecteurs_delay_constant": n_vecteurs, "source_d": source,
+        "estimateurs": list(GARDE_M_ESTIMATEURS),
+        "d_par_m": d, "pentes": pentes,
+        "estimateurs_suivant_m": suit,
+        "estimateurs_non_testables": non_testable,
+        "statut": statut,
+        "avertissement": (
+            "d suit m (pente proche de 1) pour %s : d≈4 à m=4 est un "
+            "artefact de reconstruction, alerte seuil 4 refusée pour "
+            "cet estimateur" % ", ".join(suit) if suit else
+            "balayage m non testable pour %s : alerte seuil 4 refusée "
+            "tant que la pente d(m) n'est pas lue"
+            % ", ".join(non_testable) if non_testable else None),
+        "aucun_verdict_regime": True,
+        "reference4_demontree": False,
+    }
+
+def _garde_m_hors_nul(rank):
+    """Rang hors nul, deux côtés."""
+    if isinstance(rank, bool):
+        return rank
+    if isinstance(rank, dict):
+        if rank.get("qualification") == "hors_nul":
+            return True
+        if rank.get("qualification") in ("dans_le_nul", "bord_du_nul",
+                                         "dans_nul"):
+            return False
+        if isinstance(rank.get("hors_nul"), bool):
+            return rank["hors_nul"]
+    return None
+
+def _garde_m_c7_lookup(c7_rangs, est, m):
+    """Rang C7 d'une composante : {est:{m:{nul:rang}}} ou héritage
+    dev8 {est:{nul:rang}} qui ne vaut que pour m=4. None si absent."""
+    if not isinstance(c7_rangs, dict) or est not in c7_rangs:
+        return None
+    src = c7_rangs[est]
+    if not isinstance(src, dict):
+        return None
+    if str(m) in src or m in src:
+        return src.get(str(m), src.get(m))
+    if any(k in src for k in GARDE_M_NULS_C7):
+        return src if int(m) == 4 else None
+    return None
+
+def _garde_m_c7_calcule(x, m_list, retard, n_null, seed, nulls):
+    """Lecture C7 rang nul des composantes d(m), blanc et IAAFT."""
+    rng = np.random.default_rng(int(seed))
+    rangs = {est: {} for est in GARDE_M_ESTIMATEURS}
+    d_reel, _ = _garde_m_d_par_m(x, m_list, retard)
+    for kind in nulls:
+        vals = {est: {str(m): [] for m in m_list}
+                for est in GARDE_M_ESTIMATEURS}
+        for _ in range(int(n_null)):
+            xs = serie_nulle(x, kind, rng)
+            d_nul, _ = _garde_m_d_par_m(xs, m_list, retard)
+            for est in GARDE_M_ESTIMATEURS:
+                for m in m_list:
+                    vals[est][str(m)].append(d_nul[est][str(m)])
+        for est in GARDE_M_ESTIMATEURS:
+            for m in m_list:
+                rangs[est].setdefault(str(m), {})[kind] = _rang_contre_nul(
+                    d_reel[est][str(m)], vals[est][str(m)])
+    return rangs
+
+def alerte_seuil4_gardee(x=None, m_declared=GARDE_M_DEFAUT,
+                            retard=1, d_par_m=None, c7_rangs=None,
+                            n_null=0, seed=0,
+                            nulls=GARDE_M_NULS_C7,
+                            intervalle=GARDE_M_INTERVALLE_SEUIL4):
+    """Alerte seuil 4 gardée : artefact m d'abord, C7 obligatoire ensuite.
+
+    Composante candidate : d(m) dans l'intervalle déclaré, par
+    estimateur et par m déclaré. Elle ne devient alerte que si
+    (1) la pente d(m) de son estimateur est testable et ne suit pas m,
+    et (2) une lecture C7 la place hors nul blanc ET hors nul IAAFT
+    (c7_rangs fourni, ou calculée si n_null > 0 et x fourni).
+    Sans C7, avec C7 dans le nul, si d suit m, ou sans balayage m
+    testable : refus nommé, jamais d'alerte silencieuse.
+    """
+    m_list = _garde_m_parse(m_declared)
+    lo = _qualification_fini(intervalle[0], "intervalle[0]", -1e9, 1e9)
+    hi = _qualification_fini(intervalle[1], "intervalle[1]", -1e9, 1e9)
+    if not lo < hi:
+        raise ValueError("intervalle seuil 4: borne basse < borne haute")
+    declaration = garde_m_declaration(
+        x=x, m_declared=m_list, retard=retard, d_par_m=d_par_m)
+    c7_source = "fourni" if c7_rangs is not None else None
+    if c7_rangs is None and int(n_null) > 0:
+        if x is None:
+            raise ValueError(
+                "C7 à calculer (n_null > 0) exige la série x")
+        nulls = tuple(nulls)
+        for kind in nulls:
+            if kind not in NULLS_DEFAUT:
+                raise ValueError("nul C7 inconnu : %r" % (kind,))
+        xv = np.asarray(x, dtype=float).ravel()
+        if not np.isfinite(xv).all():
+            raise ValueError("non-finis refusés, aucun filtrage silencieux")
+        c7_rangs = _garde_m_c7_calcule(
+            xv, m_list, retard, int(n_null), seed, nulls)
+        c7_source = "calcule_n_null_%d" % int(n_null)
+    composantes = []
+    for est in GARDE_M_ESTIMATEURS:
+        pente = declaration["pentes"][est]
+        for m in m_list:
+            v = declaration["d_par_m"][est][str(m)]
+            if v is None or not lo <= v <= hi:
+                continue
+            rang = _garde_m_c7_lookup(c7_rangs, est, m)
+            hors = {}
+            if isinstance(rang, dict):
+                for kind in GARDE_M_NULS_C7:
+                    hors[kind] = _garde_m_hors_nul(rang.get(kind))
+            if not pente["testable"]:
+                statut_c, raison = (
+                    "REFUSEE_NON_TESTABLE_M",
+                    "pente d(m) non lue (balayage m insuffisant)")
+            elif pente["suit_m"]:
+                statut_c, raison = (
+                    "REFUSEE_ARTEFACT_M",
+                    "d suit m (pente %.3f, corrélation %.3f) : "
+                    "d≈4 à m=4 par construction"
+                    % (pente["pente_d_vs_m"], pente["correlation"]))
+            elif rang is None or any(
+                    hors.get(k) is None for k in GARDE_M_NULS_C7):
+                statut_c, raison = (
+                    "REFUSEE_SANS_C7",
+                    "lecture C7 rang nul blanc+IAAFT absente ou "
+                    "incomplète pour cette composante")
+            elif not all(hors[k] for k in GARDE_M_NULS_C7):
+                statut_c, raison = (
+                    "REFUSEE_C7_DANS_NUL",
+                    "composante dans son nul C7 (blanc=%s, iaaft=%s)"
+                    % (hors.get("blanc"), hors.get("iaaft")))
+            else:
+                statut_c, raison = (
+                    "ALERTE_GARDEE",
+                    "d dans l'intervalle, pente d(m) ne suit pas m, "
+                    "hors nul C7 blanc et IAAFT")
+            composantes.append({
+                "estimateur": est, "m": m, "d": v,
+                "dans_intervalle": True, "statut": statut_c,
+                "raison": raison, "c7_hors_nul": hors or None,
+                "pente_d_vs_m": pente["pente_d_vs_m"]})
+    brute = bool(composantes)
+    gardee = any(c["statut"] == "ALERTE_GARDEE" for c in composantes)
+    if gardee:
+        statut = "ALERTE_SEUIL4_GARDEE"
+    elif not brute:
+        statut = "AUCUNE_ALERTE"
+    elif any(c["statut"] == "REFUSEE_ARTEFACT_M" for c in composantes):
+        statut = "REFUSEE_ARTEFACT_M"
+    elif any(c["statut"] == "REFUSEE_NON_TESTABLE_M"
+             for c in composantes):
+        statut = "REFUSEE_NON_TESTABLE_M"
+    elif any(c["statut"] == "REFUSEE_SANS_C7" for c in composantes):
+        statut = "REFUSEE_SANS_C7"
+    else:
+        statut = "REFUSEE_C7_DANS_NUL"
+    return {
+        "version": VERSION,
+        "intervalle_seuil4": [lo, hi],
+        "m_declares": m_list, "retard": int(retard),
+        "garde_m": declaration,
+        "c7_exige": True, "c7_nuls_requis": list(GARDE_M_NULS_C7),
+        "c7_source": c7_source, "c7_rangs": c7_rangs,
+        "alerte_brute": brute, "alerte_gardee": bool(gardee),
+        "statut": statut, "composantes_candidates": composantes,
+        "aucun_verdict_regime": True, "reference4_demontree": False,
+        "note": ("alerte gardée = candidate qui survit à la garde m "
+                 "et à C7 ; ni verdict de régime, ni preuve du seuil 4"),
+    }
+
+def qualification_garde_m(header, mat, column=None,
+                            m_declared=GARDE_M_DEFAUT, retard=1,
+                            **qual_kwargs):
+    """Qualification unique + déclaration m, avant C1-C7.
+
+    Le verdict qualifie/non de qualification est inchangé : la
+    garde m avertit (check non bloquant) et bloque seulement
+    l'alerte seuil 4, pas le droit de mesurer.
+    """
+    m_list = _garde_m_parse(m_declared)
+    out = qualification(header, mat, column=column, **qual_kwargs)
+    header = list(header)
+    mat = np.asarray(mat, dtype=float)
+    if mat.ndim == 1:
+        mat = mat[:, None]
+    if column is not None:
+        idx = header.index(column)
+    else:
+        idx = 1 if len(header) > 1 and header[0] in (
+            "step", "index", "t") else 0
+    declaration = None
+    if out.get("qualifie"):
+        try:
+            declaration = garde_m_declaration(
+                x=mat[:, idx], m_declared=m_list, retard=retard)
+        except Exception as exc:
+            declaration = {"statut": "NON_TESTABLE_M",
+                           "erreur": "%s: %s" % (type(exc).__name__, exc)}
+    ok = bool(declaration and declaration.get("statut")
+              == "D_NE_SUIT_PAS_M")
+    out["checks"] = list(out["checks"]) + [{
+        "contrat": "garde_m_declaration", "ok": ok, "bloquant": False,
+        "detail": declaration if declaration is not None else {
+            "m_declares": m_list,
+            "raison": "non qualifié : déclaration m non calculée"}}]
+    if not ok and "garde_m_declaration" not in out["avertissements"]:
+        out["avertissements"] = list(out["avertissements"]) + [
+            "garde_m_declaration"]
+    out["m_declares"] = m_list
+    out["garde_m"] = declaration
+    out["alerte_seuil4_sans_c7"] = "REFUSEE_SANS_C7"
+    return out
+
+def garde_m_autotest():
+    """Autotest logiciel garde m, aucun verdict scientifique."""
+    rng = np.random.default_rng(1000)
+    blanc = rng.normal(size=512)
+    x = 0.37
+    logi = []
+    for _ in range(512 + 500):
+        x = 4.0 * x * (1.0 - x)
+        logi.append(x)
+    logi = np.asarray(logi[500:])
+    decl_blanc = garde_m_declaration(blanc)
+    decl_logi = garde_m_declaration(logi)
+    # Plateau fabriqué d≈4 : pente faible, candidate à m=4.
+    plateau = {"TwoNN": {str(m): v for m, v in zip(
+        GARDE_M_DEFAUT, (1.9, 3.0, 3.9, 4.0, 4.05, 4.1, 4.1))},
+        "LevinaBickel": {str(m): 1.0 for m in GARDE_M_DEFAUT}}
+    c7_hors = {"TwoNN": {"blanc": {"qualification": "hors_nul"},
+                         "iaaft": {"qualification": "hors_nul"}}}
+    c7_dans = {"TwoNN": {str(m): {
+        "blanc": {"qualification": "dans_le_nul"},
+        "iaaft": {"qualification": "hors_nul"}}
+        for m in GARDE_M_DEFAUT}}
+    suit = {"TwoNN": {str(m): float(m) for m in GARDE_M_DEFAUT},
+            "LevinaBickel": {str(m): 1.0 for m in GARDE_M_DEFAUT}}
+    mat = np.column_stack([np.arange(512, dtype=float), blanc])
+    qualif = qualification_garde_m(
+        ["t", "x"], mat, column="x", order="ordered_time")
+    tests = {
+        "blanc_suit_m": decl_blanc["statut"] == "ARTEFACT_M_SUSPECT"
+        and set(decl_blanc["estimateurs_suivant_m"])
+        == set(GARDE_M_ESTIMATEURS),
+        "logistique_ne_suit_pas_m":
+            decl_logi["statut"] == "D_NE_SUIT_PAS_M",
+        "plateau_avec_c7_alerte": alerte_seuil4_gardee(
+            d_par_m=plateau, c7_rangs=c7_hors)["alerte_gardee"] is True,
+        "plateau_sans_c7_refusee": alerte_seuil4_gardee(
+            d_par_m=plateau)["statut"] == "REFUSEE_SANS_C7",
+        "plateau_c7_dans_nul_refusee": alerte_seuil4_gardee(
+            d_par_m=plateau, c7_rangs=c7_dans)["statut"]
+            == "REFUSEE_C7_DANS_NUL",
+        "suit_m_meme_avec_c7_refusee": alerte_seuil4_gardee(
+            d_par_m=suit, c7_rangs=c7_hors)["statut"]
+            == "REFUSEE_ARTEFACT_M",
+        "m_unique_non_testable": alerte_seuil4_gardee(
+            d_par_m={"TwoNN": {"4": 4.0}, "LevinaBickel": {"4": 4.0}},
+            m_declared=4, c7_rangs=c7_hors)["statut"]
+            == "REFUSEE_NON_TESTABLE_M",
+        "qualification_declare_m": qualif["m_declares"]
+        == list(GARDE_M_DEFAUT)
+        and qualif["garde_m"]["statut"] == "ARTEFACT_M_SUSPECT"
+        and "garde_m_declaration" in qualif["avertissements"]
+        and qualif["qualifie"] is True,
+        "pas_de_verdict": decl_blanc["aucun_verdict_regime"] is True
+        and decl_blanc["reference4_demontree"] is False,
+    }
+    return {"all_passed": all(tests.values()),
+            "passed": sum(tests.values()), "total": len(tests),
+            "checks": tests, "scope": "garde_m_logiciel_seulement"}
+
+C7_NULLS = ("blanc", "permutation", "fbm_h05")
+
+C8_NULLS = ("iaaft",)
+
+def ancres_c1_c8(x, n_null=0, seed=0):
+    """Lecture C1-C8, sans verdict de régime. Qualification par la route."""
+    base = ancres_classes_base(x, n_null=n_null, seed=seed,
+                          nulls=C7_NULLS + C8_NULLS)
+    classes = dict(base["classes"])
+    rang = classes["C7"].get("rang_contre_nul_par_classe", {})
+    classes["C7"] = {
+        "role": "nulls-simples", "n_null_par_nul": int(n_null),
+        "nulls": list(C7_NULLS) if int(n_null) > 0 else [],
+        "reference_pour": ["C1","C2","C3","C4"],
+        "note": "références C1-C4 sans le spectre de la série, aucun verdict"}
+    classes["C8"] = {
+        "role": "null-spectral-iaaft", "n_null_par_nul": int(n_null),
+        "nulls": list(C8_NULLS) if int(n_null) > 0 else [],
+        "reference_pour": ["C5","C6"],
+        "separation_c7_c8": "non démontrée au critère gelé 2026-12-27",
+        "note": "spectre et distribution gardés, dynamique non linéaire "
+                "cassée, référence C5/C6 seulement, aucun verdict"}
+    if int(n_null) > 0:
+        classes["C7"]["rang_contre_nul_par_classe"] = {
+            k: rang[k] for k in C7_NULLS if k in rang}
+        classes["C8"]["rang_contre_nul_par_classe"] = {
+            k: rang[k] for k in C8_NULLS if k in rang}
+        classes["C7"]["cout_batteries_partage"] = 1 + 4 * int(n_null)
+    tension = dict(base["vecteur_tension_c1_c8_base"])
+    tension["C8"] = None
+    return {"version": VERSION, "n": base["n"],
+            "theorie_sha256": THEORIE_C1_C8_SHA256, "classes": classes,
+            "vecteur_tension_c1_c8": tension,
+            "aucune_moyenne_globale": True, "verdict_regime": None,
+            "note": ("réseau non linéaire, C7 référence C1-C4, C8 IAAFT "
+                     "référence C5/C6, séparation C7/C8 non démontrée, "
+                     "référence 4 et T_log non démontrés")}
+
+def route_ancres(argv=None):
+    """Route canonique --ancres, contrat en gouvernance."""
+    ap = argparse.ArgumentParser(
+        description="Ancres C1-C6, C7 nulls simples, C8 IAAFT seul")
+    ap.add_argument("--input", required=True)
+    ap.add_argument("--column")
+    ap.add_argument("--n-null", type=int, default=0)
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--order", default="undeclared",
+                    choices=["undeclared", "ordered_time", "unordered"])
+    ap.add_argument("--exchangeability", default="undeclared",
+                    choices=["undeclared", "iid"])
+    ap.add_argument("--output")
+    q = ap.parse_args(argv)
+    header, mat = charger_tableau(q.input)
+    if q.column:
+        idx = list(header).index(q.column)
+    else:
+        idx = 1 if len(header) > 1 and header[0] in ("step", "index", "t") else 0
+    qualif = qualification(
+        header, mat, column=header[idx], order=q.order,
+        n_null=q.n_null, seed=q.seed,
+        exchangeability=q.exchangeability,
+        null_kinds=list(C7_NULLS) + list(C8_NULLS)
+        if q.n_null else [])
+    out = {"qualification": qualif, "source": q.input, "column": header[idx]}
+    if qualif.get("qualifie"):
+        out.update(ancres_c1_c8(mat[:, idx], n_null=q.n_null, seed=q.seed))
+    else:
+        out["verdict_regime"] = None
+        out["note"] = "non qualifié : classes non calculées"
+    emettre(out, q.output)
+    return 0 if qualif.get("qualifie") else 2
+
+def ancres_c1_c8_autotest():
+    """Autotest logiciel ancres c1 c8, aucun verdict scientifique."""
+    rng = np.random.default_rng(20261227)
+    t = np.arange(300)
+    sine = np.sin(2.0 * np.pi * t / 25.0) + 0.05 * rng.normal(size=300)
+    a = ancres_c1_c8(sine, n_null=2, seed=7)
+    tests = {
+        "huit_classes": list(a["classes"]) == [f"C{i}" for i in range(1, 9)],
+        "theorie_verbatim_sha": hashlib.sha256(
+            THEORIE_C1_C8.encode("utf-8")).hexdigest() == THEORIE_C1_C8_SHA256,
+        "c7_sans_iaaft": set(a["classes"]["C7"]["rang_contre_nul_par_classe"])
+            == set(C7_NULLS),
+        "c8_iaaft_seul": set(a["classes"]["C8"]["rang_contre_nul_par_classe"])
+            == {"iaaft"},
+        "pas_de_verdict": a["verdict_regime"] is None,
+        "c8_restreinte_c5_c6": a["classes"]["C8"]["reference_pour"] == ["C5", "C6"],
+        "c7_reference_c1_c4": a["classes"]["C7"]["reference_pour"] == ["C1", "C2", "C3", "C4"],
+    }
+    return {"all_passed": all(tests.values()), "passed": sum(tests.values()),
+            "total": len(tests), "checks": tests,
+            "scope": "c1c8_logiciel_seulement"}
+# Cascade cinq seuils et mono-colonne — cascade, bootstrap, walk-forward, CSD, témoins, mono.
+
+CASCADE_POIDS_DOMAINE_NON_ACTIFS = {
+    "finance": None, "physics": None, "biology": None,
+    "climate": None, "social": None, "generic": None,
+    "statut": "DORMANT_NON_ACTIF_sans_revalidation",
+}
+
+def _cascade_fini(v):
+    """Float fini ou None (cascade)."""
+    try:
+        v = float(v)
+    except Exception:
+        return None
+    return v if math.isfinite(v) else None
+
+def cascade_worker_budget(requested=None, n_tasks=1, payload_bytes=0):
+    """Budget workers borné CPU et RAM disponible, sans lancer de pool."""
+    cpu = int(os.cpu_count() or 1)
+    logical = max(1, cpu - 1)
+    mem = None
+    try:
+        for line in pathlib.Path("/proc/meminfo").read_text().splitlines():
+            if line.startswith("MemAvailable:"):
+                mem = int(line.split()[1]) * 1024
+                break
+    except Exception:
+        mem = None
+    per = max(int(payload_bytes) * 6, 80 * 1024 * 1024)
+    mem_cap = max(1, int(mem * 0.5) // per) if mem else logical
+    safe = max(1, min(logical, mem_cap, max(1, int(n_tasks)), cpu))
+    chosen = safe if requested is None else max(
+        1, min(int(requested), cpu, max(1, int(n_tasks))))
+    return {"chosen": chosen, "safe_cap": safe, "cpu_count": cpu,
+            "memory_cap": mem_cap, "available_memory_bytes": mem,
+            "payload_bytes": int(payload_bytes),
+            "oversubscribed_vs_safe_cap": bool(chosen > safe),
+            "note": "budget seulement, aucun pool lancé par cette lecture"}
+
+def cascade_telemetry(events, path=None):
+    """Télémétrie JSONL optionnelle ; retourne les événements tels quels."""
+    rows = [{"t_unix": time.time(), **dict(e)} for e in events]
+    if path:
+        with open(path, "a", encoding="utf-8") as fh:
+            for r in rows:
+                fh.write(json.dumps(r, ensure_ascii=False) + "\n")
+    return {"n_events": len(rows), "path": path, "events": rows}
+
+def _cascade_scan(ctrl, Y, lo_frac=0.08, hi_frac=0.92):
+    """Scan Cohen-d : séparation moyenne absolue par famille, seuil central."""
+    c = np.asarray(ctrl, dtype=float).ravel()
+    y = np.asarray(Y, dtype=float)
+    if y.ndim == 1:
+        y = y[:, None]
+    order = np.argsort(c, kind="stable")
+    c, y = c[order], y[order]
+    n = len(c)
+    if n < 30 or y.shape[1] == 0 or np.ptp(c) == 0:
+        return None
+    lo = max(6, int(math.ceil(lo_frac * n)))
+    hi = min(n - 6, int(math.floor(hi_frac * n)))
+    if hi <= lo:
+        return None
+    # Statistiques suffisantes cumulées, aucun groupe concaténé.
+    cs = np.vstack([np.zeros(y.shape[1]), np.cumsum(y, axis=0)])
+    cs2 = np.vstack([np.zeros(y.shape[1]), np.cumsum(y * y, axis=0)])
+    best = None
+    for s in range(lo, hi + 1):
+        n1, n2 = s, n - s
+        m1, m2 = cs[s] / n1, (cs[n] - cs[s]) / n2
+        v1 = np.maximum(cs2[s] / n1 - m1 ** 2, 0.0)
+        v2 = np.maximum((cs2[n] - cs2[s]) / n2 - m2 ** 2, 0.0)
+        pooled = np.sqrt(((n1 - 1) * v1 + (n2 - 1) * v2) / max(n - 2, 1))
+        d = np.where(pooled > 1e-12, (m2 - m1) / np.maximum(pooled, 1e-12), 0.0)
+        score = float(np.mean(np.abs(d)))
+        if best is None or score > best["score_maxsep_cohen"]:
+            best = {"split_idx": int(s), "threshold_control": float(c[s]),
+                    "threshold_pct": float(100.0 * s / n),
+                    "score_maxsep_cohen": score,
+                    "cohen_d_par_famille": [float(v) for v in d]}
+    return best
+
+def cascade_seuils(ctrl, Y, descriptive_bord=False):
+    """Cascade 5 seuils : lecture de chaîne causale, jamais un verdict."""
+    c = np.asarray(ctrl, dtype=float).ravel()
+    y = np.asarray(Y, dtype=float)
+    if y.ndim == 1:
+        y = y[:, None]
+    order = np.argsort(c, kind="stable")
+    c, y = c[order], y[order]
+    central = _cascade_scan(c, y)
+    if central is None:
+        return {"statut": "NON_EVALUABLE", "lecture": "chaine_causale_pas_verdict"}
+    s = central["split_idx"]
+
+    def sub(a, b):
+        if b - a < 30:
+            return None
+        r = _cascade_scan(c[a:b], y[a:b])
+        if r is None:
+            return None
+        r = dict(r)
+        r["split_idx"] = int(a + r["split_idx"])
+        r["threshold_pct"] = float(100.0 * r["split_idx"] / len(c))
+        return r
+
+    left, right = sub(0, s), sub(s, len(c))
+    zones = []
+    for nom, r in (("bord_bas", sub(0, left["split_idx"]) if left else None),
+                   ("avant", left), ("central", central),
+                   ("apres", right),
+                   ("bord_haut", sub(right["split_idx"], len(c)) if right else None)):
+        zones.append({"zone": nom, "seuil": r})
+    zones = [anti_bord_zone(z, len(c), descriptive_bord) for z in zones]
+    return {"statut": "LECTURE", "zones": zones,
+            "anti_bord_strict": True,
+            "lecture_descriptive_bord": bool(descriptive_bord),
+            "lecture": "chaine_causale_pas_verdict",
+            "note": "seuils successifs possibles, aucun consensus exigé, "
+                    "sélection multiple non corrigée, pas une prédiction ; "
+                    "zone au bord = BORD_NON_EVALUABLE sans seuil rapporté "
+                    "sauf lecture descriptive explicitement demandée"}
+
+def cascade_bootstrap_ci(ctrl, Y, n_boot=200, seed=0, descriptive_bord=False):
+    """Bootstrap par lignes appariées : intervalle du seuil central."""
+    c = np.asarray(ctrl, dtype=float).ravel()
+    y = np.asarray(Y, dtype=float)
+    if y.ndim == 1:
+        y = y[:, None]
+    base = _cascade_scan(c, y)
+    if base is None:
+        return {"statut": "NON_EVALUABLE"}
+    rng = np.random.default_rng(seed)
+    ths, pcts, scores = [], [], []
+    for _ in range(int(n_boot)):
+        idx = rng.integers(0, len(c), len(c))
+        r = _cascade_scan(c[idx], y[idx])
+        if r is not None:
+            ths.append(r["threshold_control"])
+            pcts.append(r["threshold_pct"])
+            scores.append(r["score_maxsep_cohen"])
+
+    def ci(v):
+        a = np.asarray(v, dtype=float)
+        return {"mediane": float(np.median(a)),
+                "ic95": [float(np.percentile(a, 2.5)),
+                         float(np.percentile(a, 97.5))]} if len(a) else None
+
+    out = {"statut": "OK", "seuil": base, "n_boot": int(n_boot),
+            "n_boot_valides": len(ths), "seed": int(seed),
+            "threshold_control": ci(ths), "threshold_pct": ci(pcts),
+            "score": ci(scores),
+            "note": "incertitude du seuil, pas preuve de rupture"}
+    return anti_bord_bootstrap(out, len(c), descriptive_bord)
+
+def cascade_walk_forward(ctrl, Y, n_folds=5):
+    """Walk-forward sur l'axe ordonné : seuil passé, effet futur, sans fuite."""
+    c = np.asarray(ctrl, dtype=float).ravel()
+    y = np.asarray(Y, dtype=float)
+    if y.ndim == 1:
+        y = y[:, None]
+    order = np.argsort(c, kind="stable")
+    c, y = c[order], y[order]
+    n = len(c)
+    folds = []
+    for k in range(1, int(n_folds) + 1):
+        cut = int(n * k / (int(n_folds) + 1))
+        if cut < 30 or n - cut < 10:
+            continue
+        train = _cascade_scan(c[:cut], y[:cut])
+        if train is None:
+            continue
+        # Effet futur : écart standardisé test vs train, signe du train.
+        mu, sd = y[:cut].mean(axis=0), y[:cut].std(axis=0)
+        sd = np.where(sd > 0, sd, 1.0)
+        effet = float(np.mean(((y[cut:].mean(axis=0) - mu) / sd)
+                              * np.sign(train["cohen_d_par_famille"])))
+        ab = anti_bord_seuil(cut, train["split_idx"])
+        folds.append({"fold": k, "cut_idx": cut,
+                      "threshold_control_train": (
+                          train["threshold_control"]
+                          if ab["evaluable"] else None),
+                      "anti_bord": ab,
+                      "score_train": train["score_maxsep_cohen"],
+                      "effet_futur_signe": effet})
+    return {"statut": "OK" if folds else "NON_EVALUABLE", "folds": folds,
+            "effet_futur_median": (float(np.median(
+                [f["effet_futur_signe"] for f in folds])) if folds else None),
+            "note": "axe ordonné, pas un temps sauf ordre déclaré ; "
+                    "validation descriptive, prédiction non démontrée"}
+
+def cascade_dual_zscore(header, mat, control):
+    """Dual zscore diagnostic : intra-flux contre échelle du contrôle."""
+    header = list(header)
+    mat = np.asarray(mat, dtype=float)
+    ci = header.index(control)
+    ctrl = mat[:, ci]
+    out = {}
+    for i, name in enumerate(header):
+        if i == ci:
+            continue
+        x = mat[:, i]
+        def z(v, mu, sd):
+            return (v - mu) / sd if sd > 0 else np.zeros_like(v)
+        zi = z(x, x.mean(), x.std(ddof=1) if len(x) > 1 else 0.0)
+        zc = z(x, ctrl.mean(), ctrl.std(ddof=1) if len(ctrl) > 1 else 0.0)
+        out[name] = {
+            "ecart_moyen_abs": float(np.mean(np.abs(zi - zc))),
+            "correlation": _cascade_fini(np.corrcoef(zi, zc)[0, 1])
+            if np.std(zi) > 0 and np.std(zc) > 0 else None}
+    return {"diagnostic": "dual_zscore", "flux": out,
+            "note": "zscore_control interprétable seulement si unités "
+                    "compatibles avec le contrôle ; diagnostic, pas verdict"}
+
+def _cascade_spearman(a, b):
+    """Corrélation de Spearman (cascade)."""
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    if len(a) < 3 or np.std(a) == 0 or np.std(b) == 0:
+        return None
+    ra = np.argsort(np.argsort(a)).astype(float)
+    rb = np.argsort(np.argsort(b)).astype(float)
+    return _cascade_fini(np.corrcoef(ra, rb)[0, 1])
+
+def cascade_csd_redundancy(x, Y=None, n_windows=8):
+    """CSD consensus fenêtres + redondance des flux, descriptifs."""
+    x = np.asarray(x, dtype=float).ravel()
+    if not np.isfinite(x).all():
+        raise ValueError("non-finis refusés, aucun filtrage silencieux")
+    if len(x) < 80:
+        return {"statut": "NON_EVALUABLE", "raison": "n<80"}
+    wins = np.array_split(x, int(n_windows))
+    var = [float(np.var(w)) for w in wins]
+    lag1 = []
+    for w in wins:
+        lag1.append(float(np.corrcoef(w[:-1], w[1:])[0, 1])
+                    if len(w) > 2 and np.std(w) > 0 else 0.0)
+    skew = [float(np.mean(((w - w.mean()) / (w.std() or 1.0)) ** 3))
+            for w in wins]
+    idx = np.arange(len(wins), dtype=float)
+    tendances = {"variance": _cascade_spearman(idx, var),
+                 "lag1": _cascade_spearman(idx, lag1),
+                 "skew": _cascade_spearman(idx, skew)}
+    signes = [np.sign(v) for v in tendances.values() if v is not None]
+    consensus = float(np.mean(signes)) if signes else None
+    redund = None
+    if Y is not None and np.asarray(Y).ndim == 2 and np.asarray(Y).shape[1] > 1:
+        Y = np.asarray(Y, dtype=float)
+        corr = np.corrcoef(Y, rowvar=False)
+        iu = np.triu_indices(corr.shape[0], k=1)
+        vals = np.abs(corr[iu][np.isfinite(corr[iu])])
+        eig = np.linalg.eigvalsh(np.nan_to_num(corr))
+        eig = np.maximum(eig, 0.0)
+        redund = {"correlation_abs_mediane": float(np.median(vals)) if len(vals) else None,
+                  "rang_effectif": float((eig.sum() ** 2) / np.sum(eig ** 2))
+                  if np.sum(eig ** 2) > 0 else None,
+                  "n_flux": int(Y.shape[1])}
+    return {"statut": "OK", "tendances_fenetres": tendances,
+            "consensus_signe": consensus, "redondance_flux": redund,
+            "note": "signaux précoces descriptifs, pas une alerte ; "
+                    "qualifier par C7/C8 avant toute lecture"}
+
+def _cascade_plongement(x, m=4, tau=1, cap=90):
+    """Plongement borné pour témoins cascade."""
+    x = np.asarray(x, dtype=float).ravel()
+    if not np.isfinite(x).all():
+        raise ValueError("non-finis refusés, aucun filtrage silencieux")
+    if len(x) > cap:
+        x = x[np.linspace(0, len(x) - 1, cap).astype(int)]
+    sd = x.std()
+    z = (x - x.mean()) / sd if sd > 0 else x - x.mean()
+    rows = [z[i:i + (m - 1) * tau + 1:tau]
+            for i in range(len(z) - (m - 1) * tau)]
+    return np.asarray(rows, dtype=float) if rows else np.empty((0, m))
+
+def cascade_witness_estimators(x):
+    """Estimateurs témoins v6.2 réels : DANCo, homologie H0, LZ, MF-DFA."""
+    x = np.asarray(x, dtype=float).ravel()
+    if not np.isfinite(x).all():
+        raise ValueError("non-finis refusés, aucun filtrage silencieux")
+    out = {}
+    # DANCo allégé : MLE voisins corrigé par angle, plongement déclaré m=4.
+    mat = _cascade_plongement(x, m=4)
+    danco = None
+    if len(mat) >= 20:
+        diff = mat[:, None, :] - mat[None, :, :]
+        dist = np.sqrt(np.sum(diff ** 2, axis=2))
+        np.fill_diagonal(dist, np.inf)
+        nn = np.argsort(dist, axis=1)[:, :6]
+        nd = np.take_along_axis(dist, nn, axis=1)
+        locals_, cos2 = [], []
+        for i in range(len(mat)):
+            di = nd[i][np.isfinite(nd[i]) & (nd[i] > 1e-12)]
+            if len(di) >= 3:
+                acc = np.sum(np.log(di[-1] / di[:-1]))
+                if acc > 0:
+                    locals_.append((len(di) - 1) / acc)
+            v1, v2 = mat[nn[i, 0]] - mat[i], mat[nn[i, 1]] - mat[i]
+            n1, n2 = np.linalg.norm(v1), np.linalg.norm(v2)
+            if n1 > 1e-12 and n2 > 1e-12:
+                cos2.append((float(v1 @ v2) / (n1 * n2)) ** 2)
+        if len(locals_) >= 12 and cos2:
+            d_mle, mc = float(np.mean(locals_)), float(np.mean(cos2))
+            d_ang = 1.0 / mc if mc > 1e-8 else d_mle
+            danco = float(min(2.0 / (1.0 / d_mle + 1.0 / d_ang)
+                              if d_ang < d_mle else d_mle, 4.0))
+    out["DANCo_temoin_m4"] = danco
+    # Homologie persistante H0 : échelle des composantes connexes.
+    mat3 = _cascade_plongement(x, m=3, cap=64)
+    hom = None
+    if len(mat3) >= 20:
+        diff = mat3[:, None, :] - mat3[None, :, :]
+        dist = np.sqrt(np.sum(diff ** 2, axis=2))
+        iu = np.triu_indices(len(mat3), k=1)
+        dvec = np.sort(dist[iu][dist[iu] > 0])
+        if len(dvec) >= 20:
+            radii = np.unique(np.geomspace(np.quantile(dvec, 0.02),
+                                           np.quantile(dvec, 0.30), 7))
+            parent = list(range(len(mat3)))
+
+            def find(a):
+                while parent[a] != a:
+                    parent[a] = parent[parent[a]]
+                    a = parent[a]
+                return a
+
+            edges = sorted(zip(dist[iu], iu[0], iu[1]))
+            comp, ei, xs, ys = len(mat3), 0, [], []
+            for r in radii:
+                while ei < len(edges) and edges[ei][0] <= r:
+                    ra, rb = find(int(edges[ei][1])), find(int(edges[ei][2]))
+                    if ra != rb:
+                        parent[ra] = rb
+                        comp -= 1
+                    ei += 1
+                if comp >= 2:
+                    xs.append(math.log(1.0 / r))
+                    ys.append(math.log(comp))
+            if len(xs) >= 3 and np.std(xs) > 0:
+                hom = _cascade_fini(np.polyfit(xs, ys, 1)[0])
+    out["HomologieH0_temoin_m3"] = hom
+    # Kolmogorov LZ76, alphabet 4 symboles, proxy non borné.
+    lz = None
+    if len(x) >= 32:
+        z = x[:500]
+        seq = np.digitize(z, np.quantile(z, [0.25, 0.5, 0.75])).tolist()
+        seen, cur, count = set(), (), 0
+        for s in seq:
+            cur = cur + (s,)
+            if cur not in seen:
+                seen.add(cur)
+                count += 1
+                cur = ()
+        lz = float(count)
+    out["KolmogorovLZ_temoin"] = lz
+    # MF-DFA court : largeur du spectre.
+    mfdfa = None
+    if len(x) >= 64:
+        z = (x - x.mean()) / (x.std() or 1.0)
+        y = np.cumsum(z - z.mean())
+        scales = np.unique(np.logspace(math.log10(8),
+                                       math.log10(max(9, len(x) // 4)),
+                                       num=8).astype(int))
+        hq = {}
+        for q in (-3, -1, 1, 2, 3):
+            ls, lf = [], []
+            for sc in scales:
+                seg = len(x) // int(sc)
+                if seg < 2:
+                    continue
+                blocks = y[:seg * int(sc)].reshape(seg, int(sc))
+                t = np.arange(int(sc), dtype=float)
+                # Détendage linéaire vectorisé par bloc.
+                tc = t - t.mean()
+                slope = (blocks @ tc) / float(tc @ tc)
+                resid = blocks - (blocks.mean(axis=1, keepdims=True)
+                                  + np.outer(slope, tc))
+                var = np.mean(resid ** 2, axis=1)
+                var = var[var > 1e-18]
+                if len(var):
+                    fq = float(np.mean(var ** (q / 2.0)) ** (1.0 / q))
+                    if fq > 0:
+                        ls.append(math.log(int(sc)))
+                        lf.append(math.log(fq))
+            if len(ls) >= 3:
+                hq[q] = float(np.polyfit(ls, lf, 1)[0])
+        if len(hq) >= 3:
+            alphas = []
+            qs = sorted(hq)
+            for i, q in enumerate(qs):
+                lo = qs[max(i - 1, 0)]
+                hi = qs[min(i + 1, len(qs) - 1)]
+                dh = (hq[hi] - hq[lo]) / (hi - lo) if hi != lo else 0.0
+                alphas.append(hq[q] + q * dh)
+            mfdfa = float(max(alphas) - min(alphas))
+    out["MF_DFA_delta_alpha_temoin"] = mfdfa
+    out["note"] = ("témoins réels adaptés v6.2, plongements déclarés, "
+                   "jamais moyennés aux classes, garde m avant alerte")
+    return out
+
+def cascade_horizons(x, ctrl=None, Y=None, horizons=(1, 3, 6, 12)):
+    """L1-L7 prospectif explicite : description gelée, prédiction non démontrée."""
+    x = np.asarray(x, dtype=float).ravel()
+    if not np.isfinite(x).all():
+        raise ValueError("non-finis refusés, aucun filtrage silencieux")
+    ancres = ancres_c1_c8(x, n_null=0) if len(x) >= 30 else {}
+    tension = ancres.get("vecteur_tension_c1_c8", {})
+    cascade = cascade_seuils(ctrl, Y) if ctrl is not None and Y is not None else None
+    par_h = {}
+    for h in horizons:
+        h = int(h)
+        tail = x[-max(10, h * 5):] if len(x) else x
+        slope = float(np.polyfit(np.arange(len(tail)), tail, 1)[0])\
+            if len(tail) >= 3 else None
+        par_h[str(h)] = {
+            "L1_direction_pente_recente": slope,
+            "L2_magnitude_ecart_type_recente": float(np.std(tail)) if len(tail) else None,
+            "L3_regime_tension_C1_C8": tension,
+            "L4_risque_ratio_variance": float(
+                np.var(x[-len(x) // 4:]) / np.var(x[:len(x) // 4]))
+            if len(x) >= 40 and np.var(x[:len(x) // 4]) > 0 else None,
+            "L5_complexite_C5": tension.get("C5"),
+            "L6_prochain_seuil_cascade": cascade,
+            "L7_coherence": "signes C1-C6 rapportés sans moyenne globale",
+        }
+    return {"protocole": "prospectif_explicite_gele_avant_lecture",
+            "prediction": "NON_DEMONTREE", "horizons": par_h,
+            "poids_domaine": CASCADE_POIDS_DOMAINE_NON_ACTIFS,
+            "note": "description par horizon, aucune prédiction revendiquée"}
+
+def cascade_integration(header, mat, control=None, column=None, seed=0,
+                       n_boot=200, n_null=5, horizons=(1, 3, 6, 12),
+                       telemetry_path=None, requested_workers=None,
+                       descriptive_bord=False, declared_families=None):
+    """Lecture v6.2 sous qualification, garde m et références C7/C8."""
+    header = list(header)
+    mat = np.asarray(mat, dtype=float)
+    events = [{"event": "v62_start", "version": VERSION}]
+    if control is not None:
+        col = control
+        agg = familles_agreger(header, mat, control,
+                                  declared=declared_families)
+        ctrl, Y = agg["control_values"], agg["Y"]
+        x = mat[:, header.index(control)]
+    else:
+        idx = header.index(column) if column else (
+            1 if len(header) > 1 and header[0] in ("step", "index", "t") else 0)
+        col = header[idx]
+        x = mat[:, idx]
+        ctrl = np.arange(len(x), dtype=float)
+        Y = x[:, None]
+        agg = {"family_names": [col], "n_families": 1}
+    qualif = qualification(header, mat, column=col)
+    out = {"version": VERSION, "qualification": qualif,
+           "colonne": col, "controle": control,
+           "worker_budget": cascade_worker_budget(
+               requested=requested_workers, n_tasks=max(1, int(n_boot)),
+               payload_bytes=int(mat.nbytes)),
+           "verdict_regime": None}
+    if not qualif.get("qualifie"):
+        out["note"] = "non qualifié : instruments v6.2 non calculés"
+        out["telemetry"] = cascade_telemetry(events, telemetry_path)
+        return out
+    out["familles_audit"] = (
+        familles_obligatoires(header, control, declared_families)
+        if control is not None else
+        {"statut": "MONO_COLONNE", "familles_obligatoires": True})
+    if (control is not None
+            and not out["familles_audit"]["derives_regroupes"]
+            and not descriptive_bord):
+        out["statut"] = "FAMILLES_NON_REGROUPEES_REFUS"
+        out["note"] = ("flux dérivés connus non regroupés : refus strict, "
+                       "regrouper ou demander explicitement la lecture "
+                       "descriptive étiquetée")
+        out["telemetry"] = cascade_telemetry(events, telemetry_path)
+        return out
+    if control is not None and not out["familles_audit"]["derives_regroupes"]:
+        out["etiquette_familles"] = "DESCRIPTIF_DERIVES_NON_REGROUPES"
+    # Garde m + C7/C8 avant toute alerte seuil 4.
+    out["garde_m_et_alerte_seuil4"] = alerte_seuil4_gardee(
+        x=x, n_null=int(n_null), seed=int(seed))\
+        if "n_null" in alerte_seuil4_gardee.__code__.co_varnames else\
+        garde_m_declaration(x=x)
+    out["ancres_c1_c8"] = ancres_c1_c8(x, n_null=int(n_null), seed=int(seed))
+    out["cascade_5_seuils"] = cascade_seuils(
+        ctrl, Y, descriptive_bord=descriptive_bord)
+    out["grille_raffinee_centree"] = grille_raffinee(
+        ctrl, Y, descriptive_bord=descriptive_bord)
+    out["bootstrap_ci_seuil"] = cascade_bootstrap_ci(
+        ctrl, Y, n_boot=int(n_boot), seed=int(seed),
+        descriptive_bord=descriptive_bord)
+    out["walk_forward"] = cascade_walk_forward(ctrl, Y)
+    out["dual_zscore"] = cascade_dual_zscore(header, mat, col)\
+        if control is not None else {
+            "diagnostic": "dual_zscore", "statut": "SANS_CONTROLE_NOMME"}
+    serie_flux = Y.mean(axis=1)
+    out["csd_redondance"] = cascade_csd_redundancy(serie_flux, Y)
+    out["estimateurs_temoins"] = cascade_witness_estimators(serie_flux)
+    out["horizons_L1_L7"] = cascade_horizons(serie_flux, ctrl, Y, horizons)
+    out["familles"] = agg.get("family_names")
+    events.append({"event": "v62_done", "qualifie": True})
+    out["telemetry"] = cascade_telemetry(events, telemetry_path)
+    out["note"] = ("analyse seulement, cascade lecture pas verdict, "
+                   "prédiction non démontrée, référence 4 non démontrée")
+    return out
+
+def route_cascade(argv=None):
+    """Route canonique --cascade, contrat en gouvernance."""
+    ap = argparse.ArgumentParser(
+        description="Intégration v6.2 sous qualification, garde m, C7/C8")
+    ap.add_argument("--input", required=True)
+    ap.add_argument("--control")
+    ap.add_argument("--column")
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--n-boot", type=int, default=200)
+    ap.add_argument("--n-null", type=int, default=5)
+    ap.add_argument("--horizons", default="1,3,6,12")
+    ap.add_argument("--telemetry")
+    ap.add_argument("--workers", type=int)
+    ap.add_argument("--families-json")
+    ap.add_argument("--descriptive-bord", action="store_true",
+                    help="lecture descriptive étiquetée des seuils au bord")
+    ap.add_argument("--output")
+    q = ap.parse_args(argv)
+    header, mat = charger_tableau(q.input)
+    horizons = tuple(int(v) for v in q.horizons.split(",") if v.strip())
+    out = cascade_integration(
+        header, mat, control=q.control, column=q.column, seed=q.seed,
+        n_boot=q.n_boot, n_null=q.n_null, horizons=horizons,
+        telemetry_path=q.telemetry, requested_workers=q.workers,
+        descriptive_bord=q.descriptive_bord,
+        declared_families=(json.loads(q.families_json)
+                           if q.families_json else None))
+    out["source"] = q.input
+    emettre(out, q.output)
+    return 0 if out["qualification"].get("qualifie") else 2
+
+def cascade_autotest():
+    """Autotest logiciel cascade, aucun verdict scientifique."""
+    rng = np.random.default_rng(20261227)
+    n = 240
+    ctrl = np.linspace(0.0, 10.0, n)
+    y = np.where(ctrl < 5.0, rng.normal(0, 0.3, n),
+                 rng.normal(2.0, 0.3, n))[:, None]
+    header, mat = ["ctrl", "flux"], np.column_stack([ctrl, y[:, 0]])
+    out = cascade_integration(header, mat, control="ctrl", seed=3,
+                             n_boot=30, n_null=2)
+    temoins = out.get("estimateurs_temoins", {})
+    tests = {
+        "qualifie": out["qualification"].get("qualifie") is True,
+        "cascade_5_zones": len(out["cascade_5_seuils"].get("zones", [])) == 5,
+        "bootstrap_ic": out["bootstrap_ci_seuil"].get("threshold_pct") is not None,
+        "walk_forward": bool(out["walk_forward"].get("folds")),
+        "dual_zscore": "flux" in out["dual_zscore"].get("flux", {}),
+        "csd": out["csd_redondance"].get("statut") == "OK",
+        "temoins_reels": all(temoins.get(k) is not None for k in (
+            "DANCo_temoin_m4", "HomologieH0_temoin_m3",
+            "KolmogorovLZ_temoin", "MF_DFA_delta_alpha_temoin")),
+        "horizons_non_demontre": out["horizons_L1_L7"]["prediction"] == "NON_DEMONTREE",
+        "poids_non_actifs": "DORMANT" in out["horizons_L1_L7"]["poids_domaine"]["statut"],
+        "pas_de_verdict": out["verdict_regime"] is None,
+        "worker_budget": out["worker_budget"]["chosen"] >= 1,
+    }
+    return {"all_passed": all(tests.values()), "passed": sum(tests.values()),
+            "total": len(tests), "checks": tests,
+            "scope": "cascade_logiciel_seulement"}
+
+def mono_diagnostic_reduit(x, ctrl=None, controle=None):
+    """Résumé réduit d'une colonne et de son axe, avant les classes."""
+    x = np.asarray(x, dtype=float).ravel()
+    finite = np.isfinite(x)
+    xf = x[finite]
+    out = {
+        "n": int(len(x)),
+        "n_finis": int(np.count_nonzero(finite)),
+        "constante": bool(len(xf) and np.ptp(xf) == 0),
+        "moyenne": _cascade_fini(np.mean(xf)) if len(xf) else None,
+        "mediane": _cascade_fini(np.median(xf)) if len(xf) else None,
+        "ecart_type": (_cascade_fini(np.std(xf, ddof=1))
+                       if len(xf) > 1 else None),
+        "min": _cascade_fini(np.min(xf)) if len(xf) else None,
+        "max": _cascade_fini(np.max(xf)) if len(xf) else None,
+        "iqr": ([_cascade_fini(np.percentile(xf, 25)),
+                 _cascade_fini(np.percentile(xf, 75))]
+                if len(xf) else None),
+        "lag1_ordre_lignes": None,
+        "pente_par_ligne": None,
+        "changement_lineaire_total_sur_ecart_type": None,
+    }
+    if len(xf) > 2 and np.std(xf) > 0:
+        # Lag-1 et pente dans l'ordre fourni, sans prétendre un temps.
+        if np.all(finite):
+            out["lag1_ordre_lignes"] = _cascade_fini(
+                np.corrcoef(x[:-1], x[1:])[0, 1])
+            slope = float(np.polyfit(np.arange(len(x), dtype=float), x, 1)[0])
+            out["pente_par_ligne"] = _cascade_fini(slope)
+            out["changement_lineaire_total_sur_ecart_type"] =\
+                _cascade_fini(slope * (len(x) - 1) / np.std(x))
+    if ctrl is not None:
+        c = np.asarray(ctrl, dtype=float).ravel()
+        cf = c[np.isfinite(c)]
+        out["axe"] = {
+            "controle": controle,
+            "n": int(len(c)),
+            "n_finis": int(np.count_nonzero(np.isfinite(c))),
+            "constant": bool(len(cf) and np.ptp(cf) == 0),
+            "min": _cascade_fini(np.min(cf)) if len(cf) else None,
+            "max": _cascade_fini(np.max(cf)) if len(cf) else None,
+            "monotone_croissant": bool(len(c) > 1 and np.all(np.diff(c) >= 0)),
+            "monotone_decroissant": bool(len(c) > 1 and np.all(np.diff(c) <= 0)),
+            "fraction_valeurs_uniques": (
+                _cascade_fini(len(np.unique(cf)) / len(cf))
+                if len(cf) else None),
+        }
+    out["note"] = ("diagnostic réduit descriptif ; l'ordre des lignes "
+                   "n'est un temps que si l'appelant le déclare ailleurs")
+    return out
+
+def _mono_lecture_reduite(cascade, bootstrap, ancres, garde):
+    """Lecture courte à côté du détail complet, sans nouveau verdict."""
+    zones = []
+    central = None
+    if isinstance(cascade, dict):
+        for z in cascade.get("zones", []):
+            seuil = z.get("seuil") or {}
+            zones.append({
+                "zone": z.get("zone"),
+                "seuil_controle": seuil.get("threshold_control"),
+                "seuil_pct": seuil.get("threshold_pct"),
+                "score_maxsep_cohen": seuil.get("score_maxsep_cohen"),
+                "cohen_d_colonne": (
+                    seuil.get("cohen_d_par_famille", [None])[0]
+                    if seuil.get("cohen_d_par_famille") else None),
+            })
+            if z.get("zone") == "central":
+                central = zones[-1]
+    boot_pct = (bootstrap.get("threshold_pct")
+                if isinstance(bootstrap, dict) else None)
+    return {
+        "seuil_central": central,
+        "cascade_5_zones": zones,
+        "bootstrap_seuil_pct": boot_pct,
+        "vecteur_tension_c1_c8": (
+            ancres.get("vecteur_tension_c1_c8")
+            if isinstance(ancres, dict) else None),
+        "alerte_seuil4_statut": (
+            garde.get("statut") if isinstance(garde, dict) else None),
+        "verdict_regime": None,
+        "note": ("cascade individuelle = lecture de chaîne causale "
+                 "possible, pas verdict ; seuils successifs possibles, "
+                 "aucun consensus exigé"),
+    }
+
+def _mono_une_colonne(header, mat, column, ctrl, controle,
+                         seed=0, n_boot=200, n_null=0,
+                         descriptive_bord=False):
+    """Une colonne : qualification, diagnostic réduit, instruments."""
+    header = list(header)
+    mat = np.asarray(mat, dtype=float)
+    x = mat[:, header.index(column)]
+    ctrl = np.asarray(ctrl, dtype=float).ravel()
+    # Qualification d'abord, avant tout instrument de cette colonne.
+    qualif = qualification(header, mat, column=column)
+    out = {
+        "colonne": column,
+        "controle": controle,
+        "qualification": qualif,
+        "diagnostic_reduit": mono_diagnostic_reduit(
+            x, ctrl=ctrl, controle=controle),
+        "ancres_c1_c8": None,
+        "cascade_individuelle_5_seuils": None,
+        "grille_raffinee_centree": None,
+        "bootstrap_ci_seuil": None,
+        "garde_m_et_alerte_seuil4": None,
+        "lecture_reduite": None,
+        "verdict_regime": None,
+        "prediction": "NON_DEMONTREE",
+        "conclusion_clinique": None,
+    }
+    if not qualif.get("qualifie"):
+        out["note"] = "non qualifié : instruments mono-feature non calculés"
+        return out
+    if out["diagnostic_reduit"]["constante"]:
+        non_eval = {"statut": "NON_EVALUABLE",
+                    "raison": "colonne constante : aucune variation à lire"}
+        out["ancres_c1_c8"] = dict(non_eval)
+        out["cascade_individuelle_5_seuils"] = dict(non_eval)
+        out["bootstrap_ci_seuil"] = dict(non_eval)
+        out["garde_m_et_alerte_seuil4"] = dict(non_eval)
+        out["lecture_reduite"] = _mono_lecture_reduite(
+            non_eval, non_eval, non_eval, non_eval)
+        out["note"] = "colonne constante : lecture réduite seulement"
+        return out
+    # Garde m et ancres de la seule colonne ; C7/C8 si n_null > 0.
+    out["garde_m_et_alerte_seuil4"] = alerte_seuil4_gardee(
+        x=x, n_null=int(n_null), seed=int(seed))
+    out["ancres_c1_c8"] = ancres_c1_c8(
+        x, n_null=int(n_null), seed=int(seed))
+    if out["diagnostic_reduit"]["axe"]["constant"]:
+        non_eval = {"statut": "NON_EVALUABLE",
+                    "raison": "contrôle constant : aucun axe de seuil"}
+        out["cascade_individuelle_5_seuils"] = dict(non_eval)
+        out["bootstrap_ci_seuil"] = dict(non_eval)
+    else:
+        # Y a une seule colonne : la cascade est individuelle par
+        # construction, aucun flux n'est moyenné à un autre.
+        out["cascade_individuelle_5_seuils"] = cascade_seuils(
+            ctrl, x[:, None], descriptive_bord=descriptive_bord)
+        out["grille_raffinee_centree"] = grille_raffinee(
+            ctrl, x[:, None], descriptive_bord=descriptive_bord)
+        out["bootstrap_ci_seuil"] = cascade_bootstrap_ci(
+            ctrl, x[:, None], n_boot=int(n_boot), seed=int(seed),
+            descriptive_bord=descriptive_bord)
+    out["lecture_reduite"] = _mono_lecture_reduite(
+        out["cascade_individuelle_5_seuils"], out["bootstrap_ci_seuil"],
+        out["ancres_c1_c8"], out["garde_m_et_alerte_seuil4"])
+    out["note"] = ("analyse descriptive d'une colonne ; cascade pas "
+                   "verdict, référence 4 et T_log non démontrés, "
+                   "aucune conclusion clinique")
+    return out
+
+def mono_colonne(header, mat, column=None, control=None,
+                    all_columns=False, seed=0, n_boot=200, n_null=0,
+                    descriptive_bord=False):
+    """Mode mono-feature : diagnostic réduit + 1 colonne choisie.
+
+    control=None : axe = ordre des lignes (0..n-1), déclaré comme
+    tel. all_columns=True : chaque colonne hors contrôle est lue
+    une par une, résultats côte à côte, jamais moyennés.
+    """
+    header = list(header)
+    mat = np.asarray(mat, dtype=float)
+    if mat.ndim != 2 or mat.shape[1] != len(header):
+        raise ValueError("mono-feature : matrice 2D alignée sur l'en-tête")
+    if len(set(header)) != len(header):
+        raise ValueError("mono-feature : noms de colonnes dupliqués, "
+                         "choix ambigu refusé")
+    if control is not None and control not in header:
+        raise ValueError("mono-feature : contrôle inconnu %r" % (control,))
+    if column is not None and column not in header:
+        raise ValueError("mono-feature : colonne inconnue %r" % (column,))
+    if column is not None and control is not None and column == control:
+        raise ValueError("mono-feature : la colonne lue ne peut pas "
+                         "être son propre contrôle")
+    if int(n_boot) < 0 or int(n_null) < 0:
+        raise ValueError("mono-feature : n_boot et n_null >= 0")
+    candidates = [name for name in header if name != control]
+    if not candidates:
+        raise ValueError("mono-feature : aucune colonne hors contrôle")
+    if column is None:
+        column = next(
+            (name for name in candidates
+             if name not in ("step", "index", "t")),
+            candidates[0])
+    if control is not None:
+        ctrl = mat[:, header.index(control)]
+        controle = {"nom": control, "type": "colonne_controle",
+                    "interpretation": ("axe fourni par l'appelant ; le "
+                                       "contrôle n'est pas parmi les "
+                                       "colonnes analysées")}
+    else:
+        ctrl = np.arange(mat.shape[0], dtype=float)
+        controle = {"nom": "ordre_lignes", "type": "ordre_lignes",
+                    "interpretation": ("position dans le fichier, pas "
+                                       "un temps déclaré")}
+    # Graines décalées par position : reproductible, tirages distincts
+    # par colonne dans la comparaison.
+    results = {}
+    names = candidates if all_columns else [column]
+    for name in names:
+        results[name] = _mono_une_colonne(
+            header, mat, name, ctrl, controle["nom"],
+            seed=int(seed) + header.index(name),
+            n_boot=int(n_boot), n_null=int(n_null),
+            descriptive_bord=descriptive_bord)
+    comparaison = None
+    if all_columns:
+        comparaison = {
+            "statut": "COLONNES_UNE_PAR_UNE",
+            "colonnes": list(names),
+            "resultats_par_colonne": results,
+            "aucune_moyenne_entre_colonnes": True,
+            "aucun_classement_global": True,
+            "note": ("cascades individuelles côte à côte ; comparer "
+                     "les seuils et intervalles, ne pas moyenner les "
+                     "colonnes ni exiger un consensus"),
+        }
+    return {
+        "version": VERSION,
+        "mode": "mono_feature",
+        "diagnostic": "reduit_une_colonne_a_la_fois",
+        "controle": controle,
+        "colonne_principale": column,
+        "resultat_principal": results[column],
+        "comparaison_toutes_colonnes": comparaison,
+        "familles_audit": familles_obligatoires(
+            header, control, None) if control else {
+            "statut": "MONO_COLONNE_SANS_CONTROLE"},
+        "etiquette_derives": ("colonnes dérivées connues lues une par "
+                              "une en mono-feature, non indépendantes, "
+                              "jamais moyennées"),
+        "parametres": {"seed": int(seed), "n_boot": int(n_boot),
+                       "descriptive_bord": bool(descriptive_bord),
+                       "n_null_par_nul": int(n_null),
+                       "rangs_c7_c8": bool(int(n_null) > 0)},
+        "aucune_moyenne_entre_colonnes": True,
+        "verdict_regime": None,
+        "prediction": "NON_DEMONTREE",
+        "conclusion_clinique": None,
+        "note": ("qualification d'abord ; garde m avant alerte "
+                 "seuil 4 ; C7 référence C1-C4, C8 IAAFT référence "
+                 "C5/C6 si n_null > 0 ; analyse seulement"),
+    }
+
+def route_mono(argv=None):
+    """Route canonique --mono, contrat en gouvernance."""
+    ap = argparse.ArgumentParser(
+        description="Mono-feature : diagnostic réduit + 1 colonne, "
+                    "cascade individuelle, comparaison sans moyenne")
+    ap.add_argument("--input", required=True)
+    ap.add_argument("--column",
+                    help="colonne lue (défaut : première hors contrôle/index)")
+    ap.add_argument("--control",
+                    help="colonne axe ; défaut : ordre des lignes déclaré")
+    ap.add_argument("--all-columns", action="store_true",
+                    help="lire aussi chaque colonne hors contrôle, "
+                         "une par une, jamais moyennées")
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--n-boot", type=int, default=200)
+    ap.add_argument("--n-null", type=int, default=0,
+                    help="tirages par nul C7/C8 et garde m ; 0 = sans rang")
+    ap.add_argument("--descriptive-bord", action="store_true")
+    ap.add_argument("--output")
+    q = ap.parse_args(argv)
+    header, mat = charger_tableau(q.input)
+    try:
+        out = mono_colonne(
+            header, mat, column=q.column, control=q.control,
+            all_columns=q.all_columns, seed=q.seed,
+            n_boot=q.n_boot, n_null=q.n_null,
+            descriptive_bord=q.descriptive_bord)
+    except ValueError as exc:
+        ap.error(str(exc))
+    out["source"] = q.input
+    out["provenance"] = ("fichier fourni par l'appelant ; nature des "
+                         "lignes et de l'axe à déclarer par l'appelant, "
+                         "aucune donnée embarquée")
+    emettre(out, q.output)
+    principal = out["resultat_principal"]
+    return 0 if principal["qualification"].get("qualifie") else 2
+
+def mono_autotest():
+    """Autotest logiciel mono, aucun verdict scientifique."""
+    rng = np.random.default_rng(20261227)
+    n = 240
+    ctrl = np.linspace(0.0, 10.0, n)
+    flux = np.where(ctrl < 5.0, rng.normal(0.0, 0.3, n),
+                    rng.normal(2.0, 0.3, n))
+    flux_inv = np.where(ctrl < 5.0, rng.normal(2.0, 0.3, n),
+                        rng.normal(0.0, 0.3, n))
+    header = ["ctrl", "flux", "flux_inv", "constante"]
+    mat = np.column_stack([ctrl, flux, flux_inv, np.ones(n)])
+    out = mono_colonne(header, mat, column="flux", control="ctrl",
+                          all_columns=True, seed=3, n_boot=30, n_null=0)
+    principal = out["resultat_principal"]
+    par_colonne = out["comparaison_toutes_colonnes"]["resultats_par_colonne"]
+    central = principal["lecture_reduite"]["seuil_central"] or {}
+    central_inv = (par_colonne["flux_inv"]["lecture_reduite"]
+                   ["seuil_central"] or {})
+    sans_controle = mono_colonne(
+        header, mat, column="flux", seed=3, n_boot=10, n_null=0)
+    court = mono_colonne(
+        header, mat[:10], column="flux", control="ctrl",
+        seed=3, n_boot=10, n_null=0)
+    try:
+        mono_colonne(header, mat, column="ctrl", control="ctrl")
+        propre_controle_refuse = False
+    except ValueError:
+        propre_controle_refuse = True
+    tests = {
+        "qualification_dabord": principal["qualification"].get("qualifie") is True,
+        "diagnostic_reduit": principal["diagnostic_reduit"]["n"] == n
+        and principal["diagnostic_reduit"]["axe"]["controle"] == "ctrl",
+        "cascade_individuelle_5_zones": len(
+            principal["cascade_individuelle_5_seuils"].get("zones", [])) == 5,
+        "seuil_central_proche_milieu": central.get("seuil_pct") is not None
+        and 35.0 <= central["seuil_pct"] <= 65.0,
+        "bootstrap_ci": principal["bootstrap_ci_seuil"].get(
+            "threshold_pct") is not None,
+        "ancres_c1_c8": list(principal["ancres_c1_c8"]["classes"])
+        == [f"C{i}" for i in range(1, 9)],
+        "garde_m_presente": principal["garde_m_et_alerte_seuil4"].get(
+            "statut") is not None,
+        "toutes_colonnes_une_par_une": list(par_colonne)
+        == ["flux", "flux_inv", "constante"]
+        and out["aucune_moyenne_entre_colonnes"] is True,
+        "signes_individuels_opposes": (
+            (central.get("cohen_d_colonne") or 0) > 0
+            and (central_inv.get("cohen_d_colonne") or 0) < 0),
+        "constante_non_evaluable": par_colonne["constante"][
+            "cascade_individuelle_5_seuils"].get("statut")
+        == "NON_EVALUABLE",
+        "sans_controle_ordre_lignes": sans_controle["controle"]["nom"]
+        == "ordre_lignes"
+        and sans_controle["resultat_principal"][
+            "cascade_individuelle_5_seuils"].get("statut") == "LECTURE",
+        "court_non_qualifie_sans_instruments": not court[
+            "resultat_principal"]["qualification"].get("qualifie")
+        and court["resultat_principal"]["ancres_c1_c8"] is None,
+        "propre_controle_refuse": propre_controle_refuse,
+        "pas_de_verdict": out["verdict_regime"] is None
+        and out["prediction"] == "NON_DEMONTREE"
+        and out["conclusion_clinique"] is None,
+    }
+    return {"all_passed": all(tests.values()),
+            "passed": sum(tests.values()), "total": len(tests),
+            "checks": tests,
+            "scope": "mono_feature_logiciel_seulement"}
+# Score de rang, jamais alarme — rang 0-100 par classe, anti-bord rang censuré.
+
+RANG_TRAITS = (
+    ("C2", "Higuchi", 1),
+    ("C4", "lag1", -1),
+    ("C6", "SampleEn", 1),
+)
+
+RANG_MIN_REFERENCE = 10
+
+def _rang_fini(value):
+    """Float fini ou None (rang)."""
+    if isinstance(value, bool) or value is None:
+        return None
+    try:
+        out = float(value)
+    except (TypeError, ValueError):
+        return None
+    return out if math.isfinite(out) else None
+
+def rang_traits(x):
+    """Traits représentants C2/C4/C6 d'une période, moteur natif.
+
+    Mêmes estimateurs que la batterie des ancres : higuchi_fd (C2),
+    lag-1 de c4_ralentissement (C4), sample_entropy (C6).
+    Série constante : aucun trait, nommé par des None.
+    """
+    x = np.asarray(x, dtype=float).ravel()
+    x = np.asarray(x, dtype=float).ravel()
+    if not np.isfinite(x).all():
+        raise ValueError("non-finis refusés, aucun filtrage silencieux")
+    if len(x) < 30 or np.ptp(x) == 0:
+        return {"C2": None, "C4": None, "C6": None}
+    return {
+        "C2": _rang_fini(higuchi_fd(x)),
+        "C4": _rang_fini(c4_ralentissement(x).get("lag1")),
+        "C6": _rang_fini(sample_entropy(x)),
+    }
+
+def _rang_percentile(value, reference_values):
+    """Percentile midrank 0-100 de value parmi les références finies."""
+    refs = [float(v) for v in reference_values
+            if _rang_fini(v) is not None]
+    if value is None or not refs:
+        return None
+    below = sum(1 for v in refs if v < value)
+    equal = sum(1 for v in refs if v == value)
+    return 100.0 * (below + 0.5 * equal) / len(refs)
+
+RANG_CLASSES = (
+    ("C1", "moins_log_ratio_ecart_type"),
+    ("C2", "Higuchi"),
+    ("C3", "TwoNN"),
+    ("C4", "lag1"),
+    ("C5", "LevinaBickel"),
+    ("C6", "SampleEn"),
+    ("C7", "z_lag1_contre_permutations"),
+    ("C8", "z_SampleEn_contre_IAAFT"),
+)
+
+def rang_classes_traits(x, seed=0, n_null=10):
+    """Un représentant par classe C1-C8 d'une période, moteur natif.
+
+    C1 confinement direct, C2 Higuchi, C3 TwoNN, C4 lag-1,
+    C5 Levina-Bickel, C6 SampleEn : mêmes champs que les ancres.
+    C7 : z du lag-1 contre permutations seedées. C8 : z de
+    SampleEn contre surrogats IAAFT seedés (définition de travail
+    restreinte C5/C6, séparation non démontrée). n_null=0 :
+    C7/C8 None nommés, jamais simulés.
+    """
+    x = np.asarray(x, dtype=float).ravel()
+    x = np.asarray(x, dtype=float).ravel()
+    if not np.isfinite(x).all():
+        raise ValueError("non-finis refusés, aucun filtrage silencieux")
+    out = {cls: None for cls, _ in RANG_CLASSES}
+    if len(x) < 30 or np.ptp(x) == 0:
+        return out
+    lag1 = c4_ralentissement(x).get("lag1")
+    sampen = _rang_fini(sample_entropy(x))
+    out.update({
+        "C1": _rang_fini(c1_confinement(x).get(
+            "moins_log_ratio_ecart_type")),
+        "C2": _rang_fini(higuchi_fd(x)),
+        "C3": _rang_fini(two_nn_series(x)),
+        "C4": _rang_fini(lag1),
+        "C5": _rang_fini(levina_bickel_series(x)),
+        "C6": sampen,
+    })
+    if int(n_null) > 0:
+        rng = np.random.default_rng(int(seed))
+        if lag1 is not None:
+            vals = []
+            for _ in range(int(n_null)):
+                v = c4_ralentissement(
+                    rng.permutation(x)).get("lag1")
+                if _rang_fini(v) is not None:
+                    vals.append(float(v))
+            if len(vals) > 1 and float(np.std(vals, ddof=1)) > 0:
+                out["C7"] = float((lag1 - np.mean(vals))
+                                  / np.std(vals, ddof=1))
+        if sampen is not None:
+            vals = []
+            for _ in range(int(n_null)):
+                v = _rang_fini(sample_entropy(
+                    iaaft(x, rng, max_iter=50)))
+                if v is not None:
+                    vals.append(v)
+            if len(vals) > 1 and float(np.std(vals, ddof=1)) > 0:
+                out["C8"] = float((sampen - np.mean(vals))
+                                  / np.std(vals, ddof=1))
+    return out
+
+def rang_par_classe(current_traits, reference_traits):
+    """Rang percentile brut 0-100 de chaque classe C1-C8.
+
+    Chaque classe seule contre la référence, jamais moyennée en
+    verdict, aucun signe de risque imposé : percentile haut =
+    valeur haute parmi les références, rien de plus. Fonction
+    pure, la validation l'appelle telle quelle. Alarme None.
+    """
+    reference_traits = list(reference_traits)
+    classes = {}
+    for cls, champ in RANG_CLASSES:
+        v = _rang_fini((current_traits or {}).get(cls))
+        refs = [_rang_fini((t or {}).get(cls))
+                for t in reference_traits]
+        refs = [r for r in refs if r is not None]
+        rang = (_rang_percentile(v, refs)
+                if v is not None and len(refs) >= RANG_MIN_REFERENCE
+                else None)
+        classes[cls] = {
+            "champ_representant": champ,
+            "valeur": v,
+            "n_reference_finies": len(refs),
+            "rang_percentile_brut_0_100": rang,
+            "statut": "RANG" if rang is not None else "NON_EVALUABLE",
+            "interpretation": (
+                "valeur plus haute que %.1f %% des %d périodes de "
+                "référence pour %s ; descriptif, ni alarme ni régime"
+                % (rang, len(refs), cls)) if rang is not None else None,
+            "alarme": None, "verdict_regime": None,
+        }
+    return {
+        "classes": classes,
+        "n_periodes_reference": len(reference_traits),
+        "note": ("rang individuel par classe C1-C8, jamais moyenné "
+                 "en verdict ; C7 référence C1-C4, C8 IAAFT "
+                 "référence C5/C6 définition de travail non "
+                 "démontrée ; prédiction non démontrée"),
+        "alarme": None, "verdict_regime": None,
+    }
+
+def rang_score_traits(current_traits, reference_traits):
+    """Rang d'un jeu de traits contre une distribution de référence.
+
+    Traits orientés (C2 +, C4 -, C6 +), standardisés par la
+    référence seulement, composite = moyenne des z orientés
+    disponibles, rang = percentile midrank du composite courant
+    parmi les composites de référence. Fonction pure : la
+    validation dev15 l'appelle telle quelle sur les traits gelés.
+    """
+    reference_traits = list(reference_traits)
+    calibration = {}
+    oriented_reference = {}
+    for cls, champ, sens in RANG_TRAITS:
+        vals = []
+        for traits in reference_traits:
+            v = _rang_fini((traits or {}).get(cls))
+            if v is not None:
+                vals.append(sens * v)
+        oriented_reference[cls] = vals
+        mean = float(np.mean(vals)) if vals else None
+        sd = float(np.std(vals, ddof=1)) if len(vals) > 1 else None
+        inclus = bool(sd is not None and sd > 0)
+        calibration[cls] = {
+            "champ": champ, "sens_oriente": sens,
+            "n_reference_finies": len(vals),
+            "moyenne_oriente_reference": mean,
+            "ecart_type_oriente_reference": sd,
+            "inclus_dans_composite": inclus,
+            "raison_exclusion": (None if inclus else
+                                 "référence insuffisante ou écart-type nul"),
+        }
+
+    def composite(traits):
+        zs = []
+        for cls, champ, sens in RANG_TRAITS:
+            cal = calibration[cls]
+            v = _rang_fini((traits or {}).get(cls))
+            if v is None or not cal["inclus_dans_composite"]:
+                continue
+            zs.append((sens * v - cal["moyenne_oriente_reference"])
+                      / cal["ecart_type_oriente_reference"])
+        return float(np.mean(zs)) if zs else None
+
+    reference_composites = [c for c in
+                            (composite(t) for t in reference_traits)
+                            if c is not None]
+    current_composite = composite(current_traits)
+    traits_detail = {}
+    for cls, champ, sens in RANG_TRAITS:
+        v = _rang_fini((current_traits or {}).get(cls))
+        cal = calibration[cls]
+        traits_detail[cls] = {
+            "champ": champ, "valeur": v, "sens_oriente": sens,
+            "percentile_oriente_contre_reference": (
+                _rang_percentile(sens * v, oriented_reference[cls])
+                if v is not None else None),
+            "z_oriente": (
+                (sens * v - cal["moyenne_oriente_reference"])
+                / cal["ecart_type_oriente_reference"]
+                if v is not None and cal["inclus_dans_composite"]
+                else None),
+            "inclus_dans_composite": bool(
+                v is not None and cal["inclus_dans_composite"]),
+        }
+    if (current_composite is None
+            or len(reference_composites) < RANG_MIN_REFERENCE):
+        return {
+            "statut": "NON_EVALUABLE",
+            "raison": ("composite courant absent ou moins de %d "
+                       "composites de référence" % RANG_MIN_REFERENCE),
+            "score_rang_0_100": None,
+            "composite_z": current_composite,
+            "n_composites_reference": len(reference_composites),
+            "traits": traits_detail, "calibration_reference": calibration,
+            "alarme": None, "verdict_regime": None,
+        }
+    rank = _rang_percentile(current_composite, reference_composites)
+    quantiles = {
+        ("q%d" % q): float(np.percentile(reference_composites, q))
+        for q in (50, 80, 90, 95)}
+    if rank < 50:
+        bande = "[0,50)"
+    elif rank < 80:
+        bande = "[50,80)"
+    elif rank < 90:
+        bande = "[80,90)"
+    else:
+        bande = "[90,100]"
+    return {
+        "statut": "RANG",
+        "score_rang_0_100": rank,
+        "bande_descriptive": bande,
+        "composite_z": current_composite,
+        "n_composites_reference": len(reference_composites),
+        "quantiles_composite_reference": quantiles,
+        "traits": traits_detail,
+        "calibration_reference": calibration,
+        "interpretation": (
+            "période courante plus haute que %.1f %% des %d périodes "
+            "de référence sur le composite orienté C2/C4/C6 (plus "
+            "risquée au sens de l'événement de volatilité dev15, par "
+            "construction) ; ce n'est ni une alarme ni un régime"
+            % (rank, len(reference_composites))),
+        "alarme": None, "verdict_regime": None,
+    }
+
+def _rang_window(n_current, n_reference, window, step, causal):
+    """Fenêtre effective : la plus grande <= demandée qui donne
+    au moins PN_RANG_MIN_REFERENCE fenêtres de référence."""
+    upper = min(int(window), int(n_current))
+    if not causal:
+        upper = min(upper, int(n_reference))
+    for w in range(upper, 29, -1):
+        s = int(step) if step else max(1, w // 40)
+        if causal:
+            last_start = n_current - 2 * w
+        else:
+            last_start = n_reference - w
+        if last_start < 0:
+            continue
+        count = last_start // s + 1
+        if count >= RANG_MIN_REFERENCE:
+            return w, s, count
+    return None, (int(step) if step else None), 0
+
+def rang_score(header, mat, column=None, reference_header=None,
+            reference_mat=None, reference_column=None, window=240,
+            step=None, seed=0, n_null=0, n_null_rang=10,
+            descriptive_bord=False):
+    """Score de rang 0-100 d'une période, jamais une alarme.
+
+    Période courante : dernière fenêtre de la série lue. Référence :
+    série fournie (fenêtres glissantes de même longueur), sinon
+    fenêtres entièrement avant la période courante (causal, aucun
+    point courant ou futur dans la référence). Qualification
+    d'abord, sur la série lue et sur la référence fournie.
+    """
+    header = list(header)
+    mat = np.asarray(mat, dtype=float)
+    if mat.ndim != 2 or mat.shape[1] != len(header):
+        raise ValueError("rang : matrice 2D alignée sur l'en-tête")
+    if len(set(header)) != len(header):
+        raise ValueError("rang : noms de colonnes dupliqués, refusé")
+    if int(window) < 30:
+        raise ValueError("rang : fenêtre >= 30")
+    if step is not None and int(step) < 1:
+        raise ValueError("rang : pas >= 1")
+    if int(n_null) < 0:
+        raise ValueError("rang : n_null >= 0")
+    if int(n_null_rang) < 0:
+        raise ValueError("rang : n_null_rang >= 0")
+    if column is None:
+        column = next((name for name in header
+                       if name not in ("step", "index", "t")), header[0])
+    if column not in header:
+        raise ValueError("rang : colonne inconnue %r" % (column,))
+    x = mat[:, header.index(column)]
+    causal = reference_mat is None
+    ref_x = None
+    ref_column = None
+    if not causal:
+        reference_header = list(reference_header)
+        reference_mat = np.asarray(reference_mat, dtype=float)
+        if (reference_mat.ndim != 2
+                or reference_mat.shape[1] != len(reference_header)):
+            raise ValueError("rang : référence 2D alignée sur son en-tête")
+        if len(set(reference_header)) != len(reference_header):
+            raise ValueError("rang : colonnes de référence dupliquées")
+        ref_column = reference_column or (
+            column if column in reference_header else next(
+                (name for name in reference_header
+                 if name not in ("step", "index", "t")),
+                reference_header[0]))
+        if ref_column not in reference_header:
+            raise ValueError("rang : colonne de référence inconnue %r"
+                             % (ref_column,))
+        ref_x = reference_mat[:, reference_header.index(ref_column)]
+
+    # Qualification d'abord, avant tout trait et toute ancre.
+    qualif = qualification(header, mat, column=column)
+    qualif_ref = (None if causal else qualification(
+        reference_header, reference_mat, column=ref_column))
+    out = {
+        "version": VERSION,
+        "mode": "score_de_rang",
+        "sortie_principale": ("rang_causal_meme_domaine" if causal
+                              else "rang_transfert_reference_fournie_secondaire"),
+        "lecture_transfert_tete": ["C6", "C4"],
+        "lecture_autres_classes": ["C1", "C2", "C3", "C5", "C7", "C8"],
+        "colonne": column,
+        "qualification": qualif,
+        "qualification_reference": qualif_ref,
+        "reference": {
+            "type": ("fenetre_passee_causale" if causal
+                     else "domaine_fourni"),
+            "colonne_reference": ref_column,
+            "causale": bool(causal),
+        },
+        "score": None,
+        "rang_par_classe_c1_c8": None,
+        "ancres_c1_c8_periode_courante": None,
+        "alarme": None,
+        "verdict_regime": None,
+        "prediction": "NON_DEMONTREE",
+        "conclusion_clinique": None,
+    }
+    if not qualif.get("qualifie") or (
+            qualif_ref is not None and not qualif_ref.get("qualifie")):
+        out["statut"] = "NON_QUALIFIE"
+        out["note"] = ("non qualifié : score et ancres non calculés")
+        return out
+
+    w, s, n_ref_windows = _rang_window(
+        len(x), 0 if causal else len(ref_x), window, step, causal)
+    out["parametres"] = {
+        "fenetre_demandee": int(window), "fenetre_effective": w,
+        "pas": s, "seed": int(seed), "n_null_par_nul": int(n_null),
+        "n_null_rang_c7_c8": int(n_null_rang),
+        "adaptation_fenetre": (
+            None if w == int(window) else
+            "fenêtre réduite pour obtenir au moins %d fenêtres de "
+            "référence" % RANG_MIN_REFERENCE),
+    }
+    if w is None:
+        out["statut"] = "NON_EVALUABLE"
+        out["note"] = ("série trop courte pour une période et au "
+                       "moins %d fenêtres de référence"
+                       % RANG_MIN_REFERENCE)
+        return out
+    current = x[-w:]
+    out["periode_courante"] = {
+        "indices_dans_serie": [int(len(x) - w), int(len(x))],
+        "n": int(w),
+        "constante": bool(np.ptp(current) == 0),
+    }
+    if causal:
+        starts = list(range(0, len(x) - 2 * w + 1, s))
+        reference_series = x
+    else:
+        starts = list(range(0, len(ref_x) - w + 1, s))
+        reference_series = ref_x
+    out["reference"].update({
+        "n_fenetres": len(starts),
+        "fenetre": int(w), "pas": int(s),
+        "chevauchement_fenetres": bool(s < w),
+        "premier_debut": int(starts[0]), "dernier_debut": int(starts[-1]),
+        "fin_derniere_fenetre_reference": int(starts[-1] + w),
+        "note_causalite": (
+            "fenêtres de référence entièrement avant la période "
+            "courante ; aucun point courant ou futur"
+            if causal else
+            "domaine de référence fourni par l'appelant ; nature et "
+            "provenance à déclarer par l'appelant"),
+    })
+    if out["periode_courante"]["constante"]:
+        out["statut"] = "NON_EVALUABLE"
+        out["note"] = ("période courante constante : aucun trait, "
+                       "score et ancres non calculés")
+        return out
+
+    # Ancres de la période courante ; traits représentants relus
+    # dans les ancres, même moteur natif que la référence.
+    ancres = ancres_c1_c8(current, n_null=int(n_null), seed=int(seed))
+    out["ancres_c1_c8_periode_courante"] = ancres
+    current_traits = {
+        "C2": _rang_fini(
+            ancres["classes"]["C2"]["champs"].get("Higuchi")),
+        "C4": _rang_fini(
+            ancres["classes"]["C4"]["champs"].get("lag1")),
+        "C6": _rang_fini(
+            ancres["classes"]["C6"]["champs"].get("SampleEn")),
+    }
+    reference_traits = [rang_traits(reference_series[a:a + w])
+                        for a in starts]
+    score = rang_score_traits(current_traits, reference_traits)
+    out["score"] = score
+    current_classes = rang_classes_traits(
+        current, seed=int(seed), n_null=int(n_null_rang))
+    reference_classes = [
+        rang_classes_traits(reference_series[a:a + w],
+                               seed=int(seed) + 1 + i,
+                               n_null=int(n_null_rang))
+        for i, a in enumerate(starts)]
+    out["rang_par_classe_c1_c8"] = rang_par_classe(
+        current_classes, reference_classes)
+    out = anti_bord_rang(out, descriptive_bord)
+    out["statut"] = out["score"]["statut"]
+    out["note"] = (
+        "score de rang composite et rang par classe C1-C8 : plus haut "
+        "que X % des périodes de "
+        "référence sur le composite C2/C4/C6 orienté ; jamais "
+        "alarme, jamais régime, référence 4 et T_log non démontrés, "
+        "aucune conclusion clinique, financière ou climatique")
+    return out
+
+def route_rang(argv=None):
+    """Route canonique --rang, contrat en gouvernance."""
+    ap = argparse.ArgumentParser(
+        description="Score de rang 0-100 contre une référence "
+                    "(domaine fourni ou fenêtre passée causale), "
+                    "jamais une alarme")
+    ap.add_argument("--input", required=True)
+    ap.add_argument("--column",
+                    help="colonne lue (défaut : première hors index)")
+    ap.add_argument("--reference-input",
+                    help="série du domaine de référence ; défaut : "
+                         "fenêtre passée causale de la série lue")
+    ap.add_argument("--reference-column",
+                    help="colonne de référence (défaut : même nom si "
+                         "présent, sinon première hors index)")
+    ap.add_argument("--window", type=int, default=240,
+                    help="longueur de période demandée (défaut 240, "
+                         "adaptée et nommée si nécessaire)")
+    ap.add_argument("--step", type=int,
+                    help="pas des fenêtres de référence (défaut : "
+                         "fenêtre/40)")
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--n-null", type=int, default=0,
+                    help="tirages par nul C7/C8 des ancres ; 0 = sans")
+    ap.add_argument("--descriptive-bord", action="store_true",
+                    help="lecture descriptive étiquetée si rang saturé au bord")
+    ap.add_argument("--n-null-rang", type=int, default=10,
+                    help="tirages C7 permutations / C8 IAAFT du rang "
+                         "par classe (défaut 10 ; 0 = C7/C8 non "
+                         "évaluables nommés)")
+    ap.add_argument("--output")
+    q = ap.parse_args(argv)
+    header, mat = charger_tableau(q.input)
+    ref_header = ref_mat = None
+    if q.reference_input:
+        ref_header, ref_mat = charger_tableau(q.reference_input)
+    try:
+        out = rang_score(
+            header, mat, column=q.column,
+            reference_header=ref_header, reference_mat=ref_mat,
+            reference_column=q.reference_column, window=q.window,
+            step=q.step, seed=q.seed, n_null=q.n_null,
+            n_null_rang=q.n_null_rang,
+            descriptive_bord=q.descriptive_bord)
+    except ValueError as exc:
+        ap.error(str(exc))
+    out["source"] = q.input
+    out["source_reference"] = q.reference_input
+    out["provenance"] = (
+        "fichiers fournis par l'appelant ; nature des lignes, de "
+        "l'axe et du domaine de référence à déclarer par l'appelant, "
+        "aucune donnée embarquée")
+    emettre(out, q.output)
+    return 0 if out.get("statut") in ("RANG", "RANG_CENSURE_SATURE") else 2
+
+def rang_autotest():
+    """Autotest logiciel rang, aucun verdict scientifique."""
+    rng = np.random.default_rng(20261227)
+    # Formule pure : haut orienté = rang haut, bas = rang bas.
+    reference = [{"C2": 1.2 + 0.01 * i, "C4": 0.9 - 0.01 * i,
+                  "C6": 0.5 + 0.02 * i} for i in range(20)]
+    haut = rang_score_traits(
+        {"C2": 1.9, "C4": 0.1, "C6": 1.5}, reference)
+    bas = rang_score_traits(
+        {"C2": 1.0, "C4": 0.99, "C6": 0.1}, reference)
+    # Route causale : série longue, référence avant la période.
+    n = 600
+    t = np.arange(n)
+    serie = np.sin(2.0 * np.pi * t / 25.0) + 0.3 * rng.normal(size=n)
+    header = ["t", "flux"]
+    mat = np.column_stack([t.astype(float), serie])
+    causal = rang_score(header, mat, column="flux", window=120, step=10,
+                     descriptive_bord=True)
+    causal_strict = rang_score(header, mat, column="flux", window=120,
+                            step=10)
+    # Référence fournie : autre série, même longueur de période.
+    autre = np.cumsum(rng.normal(size=n)) * 0.1\
+        + np.sin(2.0 * np.pi * t / 40.0)
+    fourni = rang_score(
+        header, mat, column="flux",
+        reference_header=header,
+        reference_mat=np.column_stack([t.astype(float), autre]),
+        window=120, step=10)
+    classes_haut = rang_par_classe(
+        {cls: 100.0 for cls, _ in RANG_CLASSES},
+        [{cls: float(i) for cls, _ in RANG_CLASSES}
+         for i in range(20)])
+    classes_bas = rang_par_classe(
+        {cls: -100.0 for cls, _ in RANG_CLASSES},
+        [{cls: float(i) for cls, _ in RANG_CLASSES}
+         for i in range(20)])
+    court = rang_score(header, mat[:10], column="flux", window=120)
+    constante = rang_score(
+        header, np.column_stack([t.astype(float), np.ones(n)]),
+        column="flux", window=120, step=10)
+    tests = {
+        "formule_haut": haut["score_rang_0_100"] is not None
+        and haut["score_rang_0_100"] > 90.0,
+        "formule_bas": bas["score_rang_0_100"] is not None
+        and bas["score_rang_0_100"] < 10.0,
+        "causal_score_0_100": causal["statut"] in ("RANG", "BORD_NON_EVALUABLE", "RANG_CENSURE_SATURE")
+        and 0.0 <= causal["score"]["score_rang_0_100"] <= 100.0,
+        "causal_sans_fuite": causal["reference"]["causale"] is True
+        and causal["reference"]["fin_derniere_fenetre_reference"]
+        <= causal["periode_courante"]["indices_dans_serie"][0],
+        "ancres_c1_c8": list(
+            causal["ancres_c1_c8_periode_courante"]["classes"])
+        == [f"C{i}" for i in range(1, 9)],
+        "traits_c2_c4_c6": list(causal["score"]["traits"])
+        == ["C2", "C4", "C6"],
+        "rang_par_classe_c1_c8": list(
+            causal["rang_par_classe_c1_c8"]["classes"])
+        == [f"C{i}" for i in range(1, 9)]
+        and all(c["rang_percentile_brut_0_100"] is None
+                or 0.0 <= c["rang_percentile_brut_0_100"] <= 100.0
+                for c in causal["rang_par_classe_c1_c8"]
+                ["classes"].values()),
+        "classes_haut_bas": all(
+            c["rang_percentile_brut_0_100"] > 90.0
+            for c in classes_haut["classes"].values())
+        and all(c["rang_percentile_brut_0_100"] < 10.0
+                for c in classes_bas["classes"].values()),
+        "classes_jamais_alarme": classes_haut["alarme"] is None
+        and causal["rang_par_classe_c1_c8"]["alarme"] is None,
+        "anti_bord_strict_masque": (
+            causal_strict["score"]["score_rang_0_100"] is not None
+            and causal_strict["anti_bord"]["statut"]
+            in ("RANG_CENSURE_SATURE", "EVALUABLE")
+            if not causal_strict["anti_bord"]["evaluable"] else True),
+        "reference_fournie": fourni["statut"] in ("RANG", "BORD_NON_EVALUABLE", "RANG_CENSURE_SATURE")
+        and fourni["reference"]["type"] == "domaine_fourni"
+        and fourni["qualification_reference"].get("qualifie") is True,
+        "interpretation_pourcent": "%" in causal["score"]["interpretation"],
+        "court_non_qualifie": court["statut"] == "NON_QUALIFIE"
+        and court["score"] is None
+        and court["ancres_c1_c8_periode_courante"] is None,
+        "constante_non_evaluable": constante["statut"] == "NON_EVALUABLE"
+        and constante["score"] is None,
+        "jamais_alarme_ni_regime": causal["alarme"] is None
+        and causal["verdict_regime"] is None
+        and causal["score"]["alarme"] is None
+        and causal["prediction"] == "NON_DEMONTREE"
+        and causal["conclusion_clinique"] is None,
+    }
+    return {"all_passed": all(tests.values()),
+            "passed": sum(tests.values()), "total": len(tests),
+            "checks": tests, "scope": "rang_logiciel_seulement"}
+
+def anti_bord_rang(out, descriptive_bord=False):
+    """Anti-bord rang, quatre cas sans absorption.
+
+    1. rang central, référence >= 20 : EVALUABLE.
+    2. rang saturé (<=2 ou >=98), référence >= 20 :
+       RANG_CENSURE_SATURE, information conservée et étiquetée.
+    3. rang central, référence < 20 : BORD_NON_EVALUABLE.
+    4. rang saturé, référence < 20 : BORD_NON_EVALUABLE, la
+       saturation n'absorbe pas la référence trop courte.
+    Aucun masquage : le rang reste écrit, le statut dit son sort.
+    """
+    out = dict(out)
+    score = dict(out.get("score") or {})
+    rang = score.get("score_rang_0_100")
+    n_ref = score.get("n_composites_reference") or 0
+    sature = rang is not None and (
+        rang <= ANTI_BORD_RANG_SATURATION
+        or rang >= 100.0 - ANTI_BORD_RANG_SATURATION)
+    ref_courte = bool(n_ref) and n_ref < 20
+    raisons = []
+    if sature:
+        raisons.append("rang %.2f sature au bord de la reference" % rang)
+    if ref_courte:
+        raisons.append("reference %d fenetres < 20, resolution de rang "
+                       "trop grossiere" % n_ref)
+    if rang is None:
+        statut, evaluable, censure = "BORD_NON_EVALUABLE", False, False
+        raisons.append("rang absent")
+    elif ref_courte:
+        statut, evaluable, censure = "BORD_NON_EVALUABLE", False, False
+    elif sature:
+        statut, evaluable, censure = "RANG_CENSURE_SATURE", True, True
+    else:
+        statut, evaluable, censure = "EVALUABLE", True, False
+    out["anti_bord"] = {
+        "statut": statut, "evaluable": evaluable, "censure": censure,
+        "raisons": raisons, "rang": rang, "n_reference": n_ref,
+        "distance_bord_min": (min(rang, 100.0 - rang)
+                              if rang is not None else None),
+        "regle": ("quatre cas : central/sature x reference >=20/<20 ; "
+                  "sature conserve et etiquete si reference suffisante, "
+                  "non evaluable si reference courte, aucun masquage")}
+    if rang is not None and statut != "EVALUABLE":
+        if descriptive_bord:
+            score["etiquette"] = "DESCRIPTIF_BORD"
+            out["etiquette"] = "DESCRIPTIF_BORD"
+        if not descriptive_bord:
+            score["statut"] = statut
+        score["censure"] = censure
+        if statut == "RANG_CENSURE_SATURE" and not descriptive_bord:
+            score["interpretation"] = (
+                "rang sature : au-dela de %.0f, information censuree"
+                % (100.0 - ANTI_BORD_RANG_SATURATION)
+                if rang >= 100.0 - ANTI_BORD_RANG_SATURATION else
+                "rang sature : en deca de %.0f, information censuree"
+                % ANTI_BORD_RANG_SATURATION)
+        elif ref_courte and not descriptive_bord:
+            score["interpretation"] = (
+                "rang non evaluable : reference %d fenetres < 20, "
+                "valeur ecrite mais sans lecture" % n_ref)
+        out["score"] = score
+    rpc = out.get("rang_par_classe_c1_c8") or {}
+    classes = {}
+    for cls, row in (rpc.get("classes") or {}).items():
+        row = dict(row)
+        r = row.get("rang_percentile_brut_0_100")
+        sat = (r is not None and (r <= ANTI_BORD_RANG_SATURATION
+                                  or r >= 100.0
+                                  - ANTI_BORD_RANG_SATURATION))
+        if r is None or ref_courte:
+            st, ev, cen = "BORD_NON_EVALUABLE", False, False
+        elif sat:
+            st, ev, cen = "RANG_CENSURE_SATURE", True, True
+        else:
+            st, ev, cen = "EVALUABLE", True, False
+        row["anti_bord"] = {
+            "statut": st, "evaluable": ev, "censure": cen,
+            "distance_bord_min": (min(r, 100.0 - r)
+                                  if r is not None else None),
+            "n_reference": n_ref}
+        row["role_transfert"] = ("tete_transfert"
+                                 if cls in ("C6", "C4") else "lecture")
+        if st != "EVALUABLE":
+            row["statut"] = st
+            row["censure"] = cen
+            if descriptive_bord:
+                row["etiquette"] = "DESCRIPTIF_BORD"
+        classes[cls] = row
+    if rpc:
+        out["rang_par_classe_c1_c8"] = dict(rpc, classes=classes)
+    return out
+# Anti-bord strict et grille raffinée — seuil/zone/bootstrap/hybride, familles obligatoires, protocole.
+
+ANTI_BORD_MIN_FRAC = 0.10
+
+ANTI_BORD_MIN_GROUPE = 15
+
+ANTI_BORD_RANG_SATURATION = 2.0
+
+def _anti_bord_min_groupe(n):
+    """Groupe minimal anti-bord pour n lignes."""
+    return int(max(ANTI_BORD_MIN_GROUPE,
+                   math.ceil(ANTI_BORD_MIN_FRAC * int(n))))
+
+def anti_bord_seuil(n, split_idx, ci_pct=None):
+    """Verdict anti-bord d'un seuil : groupe minimal et CI hors garde.
+
+    Zone de garde : [0, 100*min_groupe/n] et symétrique. Un CI qui
+    entre dans la garde touche le bord au sens strict, même sans
+    atteindre 0 ou 100. Distances toujours écrites.
+    """
+    n = int(n)
+    if n <= 0 or split_idx is None:
+        return {"statut": "BORD_NON_EVALUABLE", "evaluable": False,
+                "raison": "n ou split absent", "n": n}
+    split_idx = int(split_idx)
+    min_groupe = _anti_bord_min_groupe(n)
+    garde_pct = 100.0 * min_groupe / n
+    pct = 100.0 * split_idx / n
+    raisons = []
+    if split_idx < min_groupe:
+        raisons.append("groupe bas %d < minimum %d"
+                       % (split_idx, min_groupe))
+    if n - split_idx < min_groupe:
+        raisons.append("groupe haut %d < minimum %d"
+                       % (n - split_idx, min_groupe))
+    ci = None
+    if ci_pct is not None:
+        try:
+            lo, hi = float(ci_pct[0]), float(ci_pct[1])
+            ci = [lo, hi]
+            if lo <= garde_pct:
+                raisons.append("CI bas %.2f%% dans la garde [0, %.2f%%]"
+                               % (lo, garde_pct))
+            if hi >= 100.0 - garde_pct:
+                raisons.append("CI haut %.2f%% dans la garde [%.2f%%, 100%%]"
+                               % (hi, 100.0 - garde_pct))
+        except (TypeError, ValueError, IndexError):
+            raisons.append("CI illisible")
+    return {
+        "statut": "EVALUABLE" if not raisons else "BORD_NON_EVALUABLE",
+        "evaluable": not raisons,
+        "raisons": raisons,
+        "n": n, "split_idx": split_idx, "seuil_pct": pct,
+        "n_groupe_bas": split_idx, "n_groupe_haut": n - split_idx,
+        "min_groupe_requis": min_groupe,
+        "garde_pct": garde_pct,
+        "distance_bord_bas_pct": pct,
+        "distance_bord_haut_pct": 100.0 - pct,
+        "distance_bord_min_pct": min(pct, 100.0 - pct),
+        "distance_bord_min_n": int(min(split_idx, n - split_idx)),
+        "ci_pct": ci,
+        "regle": ("groupe >= max(15, ceil(0,10 n)) des deux côtés et "
+                  "CI95 hors zone de garde ; strict, aucune exception "
+                  "silencieuse"),
+    }
+
+def anti_bord_zone(zone, n, descriptive_bord=False):
+    """Filtre une zone de cascade : seuil masqué si au bord."""
+    zone = dict(zone)
+    seuil = zone.get("seuil")
+    if not seuil:
+        zone["anti_bord"] = {"statut": "BORD_NON_EVALUABLE",
+                             "evaluable": False,
+                             "raison": "aucun seuil de zone",
+                             "distance_bord_min_pct": None}
+        return zone
+    ab = anti_bord_seuil(n, seuil.get("split_idx"))
+    zone["anti_bord"] = ab
+    if not ab["evaluable"]:
+        if descriptive_bord:
+            zone["etiquette"] = "DESCRIPTIF_BORD"
+            zone["seuil"] = dict(seuil, etiquette="DESCRIPTIF_BORD")
+        else:
+            zone["seuil"] = None
+            zone["seuil_masque"] = "BORD_NON_EVALUABLE"
+    return zone
+
+def anti_bord_bootstrap(out, n, descriptive_bord=False):
+    """Filtre bootstrap : seuil et CI masqués si bord ou CI en garde."""
+    out = dict(out)
+    base = out.get("seuil") or {}
+    ci = (out.get("threshold_pct") or {}).get("ic95")
+    ab = anti_bord_seuil(n, base.get("split_idx"), ci_pct=ci)
+    out["anti_bord"] = ab
+    if not ab["evaluable"]:
+        if descriptive_bord:
+            out["etiquette"] = "DESCRIPTIF_BORD"
+            out["statut"] = "DESCRIPTIF_BORD"
+        else:
+            out["statut"] = "BORD_NON_EVALUABLE"
+            out["seuil"] = None
+            out["threshold_control"] = None
+            out["threshold_pct"] = None
+            out["seuil_masque"] = "BORD_NON_EVALUABLE"
+    return out
+
+def anti_bord_hybride(y, threshold, groups=None):
+    """Filtre hybride : seuil probabilité au bord, effectifs petits."""
+    y = np.asarray(y, dtype=int).ravel()
+    raisons = []
+    if threshold is None or not np.isfinite(float(threshold)):
+        raisons.append("seuil absent")
+        threshold = None
+    elif float(threshold) <= 0.02 or float(threshold) >= 0.98:
+        raisons.append("seuil probabilité %.4f collé au bord [0,1]"
+                       % float(threshold))
+    n_pos, n_neg = int(np.sum(y == 1)), int(np.sum(y == 0))
+    if min(n_pos, n_neg) < 15:
+        raisons.append("classe minoritaire %d < 15" % min(n_pos, n_neg))
+    if groups is not None:
+        g = np.asarray(groups).ravel()
+        for val in sorted(set(g.tolist())):
+            m = g == val
+            if int(np.sum(m)) < 30 or int(np.sum(y[m] == 1)) < 10:
+                raisons.append("sous-groupe %r : n=%d positifs=%d, "
+                               "trop petit" % (val, int(np.sum(m)),
+                                               int(np.sum(y[m] == 1))))
+    return {"statut": "EVALUABLE" if not raisons else "BORD_NON_EVALUABLE",
+            "evaluable": not raisons, "raisons": raisons,
+            "seuil": threshold, "n": int(len(y)),
+            "n_positifs": n_pos, "n_negatifs": n_neg,
+            "distance_bord_seuil": (
+                min(float(threshold), 1.0 - float(threshold))
+                if threshold is not None else None),
+            "regle": "seuil dans (0,02 ; 0,98), classe minoritaire "
+                     ">= 15, sous-groupe n >= 30 et positifs >= 10"}
+
+def familles_obligatoires(header, control, declared=None):
+    """Audit familles : dérivés connus présents doivent être regroupés."""
+    names = [h for h in header if h != control]
+    fams = familles_defaut(names, declared)
+    groupes = []
+    derives_regroupes = True
+    for group in FAMILLES_DEFAUT_DECLAREES:
+        present = [f for f in group if f in names]
+        if len(present) < 2:
+            continue
+        # Regroupés si une famille contient au moins deux présents et
+        # aucun présent n'est isolé dans une autre famille.
+        contenantes = [fam for fam in fams
+                       if any(f in fam for f in present)]
+        regroupes = (len(contenantes) == 1
+                     and all(f in contenantes[0] for f in present))
+        groupes.append({"derives_connus": list(group),
+                        "presents": present, "regroupes": bool(regroupes)})
+        derives_regroupes = derives_regroupes and regroupes
+    return {"statut": ("FAMILLES_OK" if derives_regroupes
+                       else "DERIVES_NON_REGROUPES"),
+            "familles_obligatoires": True,
+            "derives_regroupes": bool(derives_regroupes),
+            "groupes_derives_connus": groupes,
+            "familles_utilisees": fams,
+            "regle": ("multi-flux : flux dérivés connus regroupés par "
+                      "famille, sinon refus strict ou lecture "
+                      "descriptive étiquetée ; mono-feature lit une "
+                      "colonne à la fois, étiquette non indépendante")}
+
+def _score_split(c, y, s):
+    """Score Cohen moyen absolu à un split, mêmes formules que le scan."""
+    n = len(c)
+    if s <= 1 or s >= n - 1:
+        return None
+    y1, y2 = y[:s], y[s:]
+    m1, m2 = y1.mean(axis=0), y2.mean(axis=0)
+    v1 = np.maximum(y1.var(axis=0), 0.0)
+    v2 = np.maximum(y2.var(axis=0), 0.0)
+    pooled = np.sqrt(((s - 1) * v1 + (n - s - 1) * v2) / max(n - 2, 1))
+    d = np.where(pooled > 1e-12, (m2 - m1) / np.maximum(pooled, 1e-12), 0.0)
+    return {"split_idx": int(s), "threshold_control": float(c[s]),
+            "threshold_pct": float(100.0 * s / n),
+            "score_maxsep_cohen": float(np.mean(np.abs(d))),
+            "cohen_d_par_famille": [float(v) for v in d]}
+
+def grille_raffinee(ctrl, Y, n_candidats=81, descriptive_bord=False):
+    """Maillage raffiné centré près du seuil lu, budget égal à l'uniforme.
+
+    1) Grille uniforme grossière admissible anti-bord, seuil lu.
+    2) Grille raffinée même nombre de candidats : moitié concentrée
+       géométriquement près du seuil lu (±15 % de n, pas resserré au
+       centre), moitié uniforme sur l'admissible. Aucune vérité
+       externe n'entre : le centre est le seuil lu, pas Tc.
+    Comparaison honnête : meilleur score et seuil des deux grilles,
+    résolution locale au centre, coût en candidats évalués.
+    """
+    import time as _time
+    c = np.asarray(ctrl, dtype=float).ravel()
+    y = np.asarray(Y, dtype=float)
+    if y.ndim == 1:
+        y = y[:, None]
+    order = np.argsort(c, kind="stable")
+    c, y = c[order], y[order]
+    n = len(c)
+    min_groupe = _anti_bord_min_groupe(n)
+    lo, hi = min_groupe, n - min_groupe
+    if n < 30 or y.shape[1] == 0 or np.ptp(c) == 0 or hi <= lo:
+        return {"statut": "BORD_NON_EVALUABLE",
+                "raison": "aucun split admissible anti-bord",
+                "n": int(n), "min_groupe_requis": int(min_groupe)}
+    k = int(max(9, n_candidats))
+
+    def evaluer(candidats):
+        vus, meilleur = set(), None
+        for s in candidats:
+            s = int(round(s))
+            if s < lo or s > hi or s in vus:
+                continue
+            vus.add(s)
+            r = _score_split(c, y, s)
+            if r and (meilleur is None
+                      or r["score_maxsep_cohen"]
+                      > meilleur["score_maxsep_cohen"]):
+                meilleur = r
+        return meilleur, len(vus)
+
+    t0 = _time.perf_counter()
+    uniformes = np.linspace(lo, hi, k)
+    lu, n_uni = evaluer(uniformes)
+    t_uni = _time.perf_counter() - t0
+    if lu is None:
+        return {"statut": "BORD_NON_EVALUABLE", "n": int(n)}
+    centre = lu["split_idx"]
+    rayon = max(2, int(round(0.15 * n)))
+    t0 = _time.perf_counter()
+    # Moitié raffinée : offsets géométriques des deux côtés du centre.
+    n_raffine = k // 2
+    offsets = np.unique(np.round(
+        np.geomspace(1, rayon, max(2, n_raffine // 2))).astype(int))
+    raffines = [centre]
+    for off in offsets:
+        raffines.extend([centre - int(off), centre + int(off)])
+    raffines = raffines[:n_raffine]
+    reste = np.linspace(lo, hi, k - len(raffines))
+    raffine, n_ref = evaluer(list(raffines) + list(reste))
+    t_ref = _time.perf_counter() - t0
+    # Résolution locale : plus petit écart de candidats près du centre.
+    cand_ref = sorted({int(round(v)) for v in list(raffines) + list(reste)
+                       if lo <= round(v) <= hi})
+    pres = [v for v in cand_ref if abs(v - centre) <= max(2, n // 20)]
+    resolution_ref = (min(np.diff(pres)) if len(pres) > 1 else None)
+    resolution_uni = float((hi - lo) / max(k - 1, 1))
+
+    def filtrer(r):
+        if r is None:
+            return None
+        ab = anti_bord_seuil(n, r["split_idx"])
+        if ab["evaluable"]:
+            return dict(r, anti_bord=ab)
+        if descriptive_bord:
+            return dict(r, anti_bord=ab, etiquette="DESCRIPTIF_BORD")
+        return {"seuil_masque": "BORD_NON_EVALUABLE", "anti_bord": ab}
+
+    return {
+        "statut": "LECTURE",
+        "version": VERSION,
+        "n": int(n), "min_groupe_requis": int(min_groupe),
+        "splits_admissibles": [int(lo), int(hi)],
+        "centre_lu_grille_uniforme": filtrer(lu),
+        "grille_uniforme": {"meilleur": filtrer(lu),
+                            "n_candidats_evalues": n_uni,
+                            "resolution_splits": resolution_uni,
+                            "temps_s": t_uni},
+        "grille_raffinee": {"meilleur": filtrer(raffine),
+                            "n_candidats_evalues": n_ref,
+                            "rayon_raffinement_splits": int(rayon),
+                            "resolution_locale_splits": (
+                                int(resolution_ref)
+                                if resolution_ref is not None else None),
+                            "temps_s": t_ref},
+        "gain_score_raffinee_moins_uniforme": (
+            float(raffine["score_maxsep_cohen"]
+                  - lu["score_maxsep_cohen"]) if raffine else None),
+        "deplacement_seuil_pct": (
+            float(raffine["threshold_pct"] - lu["threshold_pct"])
+            if raffine else None),
+        "cout": {"budget_candidats_par_grille": k,
+                 "note": "budget égal ; raffinée = centre lu par "
+                         "l'uniforme, aucune vérité externe, aucun "
+                         "réglage après vérité"},
+        "anti_bord_strict": True,
+        "lecture_descriptive_bord": bool(descriptive_bord),
+        "verdict_regime": None, "prediction": "NON_DEMONTREE",
+    }
+
+PROTOCOLE_EVENEMENT_GABARIT = {
+    "titre": None,
+    "date_gel": None,
+    "hash_protocole_sha256": None,
+    "question": None,
+    "evenement": {
+        "definition_exacte": None,
+        "unite_et_axe": None,
+        "horizon": None,
+        "reference_externe_ou_residus": None,
+        "date_ou_seuil_de_reference": None,
+        "defini_avant_lecture_resultats": True,
+    },
+    "donnees": {"source": None, "url_ou_depot": None,
+                "date_acces": None, "licence": None,
+                "hash_donnees_sha256": None,
+                "nature_des_lignes": None, "provenance": None},
+    "instrument": {"version_monolithe": VERSION,
+                   "route": None, "parametres_geles": None,
+                   "anti_bord_strict": True,
+                   "familles_flux": None,
+                   "graines": None},
+    "criteres": {"sensibilite_min": None, "specificite_min": None,
+                 "lead_min": None, "auc_min": None,
+                 "regle_succes_echec": None},
+    "comparateurs": ["moyenne_mobile", "CSD_classique", "hasard"],
+    "interdits": ["regler_apres_lecture", "recycler_graines_test",
+                  "changer_evenement_apres_resultats",
+                  "conclusion_clinique_sans_validation_externe"],
+    "sortie": {"verdict_dabord": True, "chiffres_ensuite": True,
+               "echecs_rapportes": True, "limites_nommes": True},
+}
+
+def route_protocole(argv=None):
+    """Route canonique --protocole, contrat en gouvernance."""
+    ap = argparse.ArgumentParser(
+        description="Gabarit protocole : événement défini avant lecture")
+    ap.add_argument("--output")
+    q = ap.parse_args(argv)
+    out = {"gabarit_protocole_evenement": PROTOCOLE_EVENEMENT_GABARIT,
+           "note": "remplir et geler (hash) avant tout run ; un champ "
+                   "None restant = protocole non gelé"}
+    emettre(out, q.output)
+    return 0
+
+def anti_bord_autotest():
+    """Autotest logiciel anti bord, aucun verdict scientifique."""
+    rng = np.random.default_rng(20261227)
+    n = 200
+    ctrl = np.linspace(0.0, 10.0, n)
+    # Marche centrale : évaluable, raffinée au moins aussi bonne.
+    y = np.where(ctrl < 5.0, rng.normal(0, 0.3, n),
+                 rng.normal(2.0, 0.3, n))[:, None]
+    grille = grille_raffinee(ctrl, y)
+    cascade = cascade_seuils(ctrl, y, descriptive_bord=False)
+    # Marche au bord 4 % : strict masque, descriptif étiquette.
+    y_bord = np.where(ctrl < 0.4, rng.normal(0, 0.3, n),
+                      rng.normal(2.0, 0.3, n))[:, None]
+    boot_strict = cascade_bootstrap_ci(ctrl, y_bord, n_boot=30, seed=1)
+    boot_desc = cascade_bootstrap_ci(ctrl, y_bord, n_boot=30, seed=1,
+                                    descriptive_bord=True)
+    ab_petit = anti_bord_seuil(178, 15)
+    ab_ci = anti_bord_seuil(200, 100, ci_pct=[5.0, 60.0])
+    ab_ok = anti_bord_seuil(200, 100, ci_pct=[40.0, 60.0])
+    fam_ok = familles_obligatoires(
+        ["temperature", "m", "abs_m", "m2", "m4", "energy"], "temperature")
+    fam_ko = familles_obligatoires(
+        ["temperature", "m", "abs_m", "m2", "m4"], "temperature",
+        declared=[["m"], ["abs_m"], ["m2"], ["m4"]])
+    rang_sat = anti_bord_rang(
+        {"score": {"score_rang_0_100": 99.5,
+                   "n_composites_reference": 50, "statut": "RANG"},
+         "rang_par_classe_c1_c8": {"classes": {
+             "C6": {"rang_percentile_brut_0_100": 99.0},
+             "C4": {"rang_percentile_brut_0_100": 50.0}}}})
+    hyb_bord = anti_bord_hybride(
+        np.array([0] * 50 + [1] * 50), 0.01)
+    tests = {
+        "groupe_trop_petit_masque": not ab_petit["evaluable"]
+        and ab_petit["statut"] == "BORD_NON_EVALUABLE"
+        and ab_petit["distance_bord_min_n"] == 15,
+        "ci_en_garde_masque": not ab_ci["evaluable"],
+        "central_evaluable": ab_ok["evaluable"],
+        "bootstrap_bord_strict_masque": boot_strict["statut"]
+        == "BORD_NON_EVALUABLE" and boot_strict["seuil"] is None,
+        "bootstrap_descriptif_etiquete": boot_desc["statut"]
+        == "DESCRIPTIF_BORD" and boot_desc["seuil"] is not None,
+        "cascade_zones_filtrees": all(
+            "anti_bord" in z for z in cascade["zones"]),
+        "grille_raffinee_budget_egal": (
+            grille["grille_uniforme"]["n_candidats_evalues"] <= 81
+            and grille["grille_raffinee"]["n_candidats_evalues"] <= 81),
+        "grille_raffinee_score": (
+            grille["gain_score_raffinee_moins_uniforme"] >= -1e-12),
+        "grille_resolution_locale": (
+            grille["grille_raffinee"]["resolution_locale_splits"]
+            < grille["grille_uniforme"]["resolution_splits"]),
+        "grille_centre_sans_verite": "aucune vérité externe"
+        in grille["cout"]["note"],
+        "familles_defaut_regroupees": fam_ok["derives_regroupes"],
+        "familles_separees_detectees": not fam_ko["derives_regroupes"],
+        "rang_sature_masque": rang_sat["score"]["score_rang_0_100"] == 99.5
+        and rang_sat["score"]["statut"] == "RANG_CENSURE_SATURE"
+        and rang_sat["rang_par_classe_c1_c8"]["classes"]["C6"][
+            "rang_percentile_brut_0_100"] == 99.0
+        and rang_sat["rang_par_classe_c1_c8"]["classes"]["C6"][
+            "role_transfert"] == "tete_transfert",
+        "hybride_seuil_bord": not hyb_bord["evaluable"],
+        "gabarit_evenement_avant": PROTOCOLE_EVENEMENT_GABARIT[
+            "evenement"]["defini_avant_lecture_resultats"] is True,
+    }
+    return {"all_passed": all(tests.values()),
+            "passed": sum(tests.values()), "total": len(tests),
+            "checks": tests,
+            "scope": "anti_bord_grille_logiciel_seulement"}
+# Aiguillage bruit — bruité scan / lisse pics familles / abstention.
+
+AIGUILLAGE_SEUIL_BRUIT = 0.04206727548990689
+
+def _pic_deriv(x, v, w=5):
+    """Pic de dérivée locale (aiguillage lisse)."""
+    n = len(x)
+    lo, hi = int(0.15 * n), int(0.85 * n)
+    vs = np.convolve(np.asarray(v, float), np.ones(w) / w, mode="same")
+    d = np.abs(np.gradient(vs, x))
+    return lo + int(np.argmax(d[lo:hi]))
+
+def _wmedian(vals, w):
+    """Médiane pondérée (aiguillage)."""
+    o = np.argsort(vals)
+    v = np.array(vals)[o]
+    w = np.array(w, float)[o]
+    return float(v[np.searchsorted(np.cumsum(w), 0.5 * np.sum(w))])
+
+def aiguillage_moteur(header, mat, control=None):
+    """Aiguillage bruit : scan, pics familles, abstention."""
+    header = list(header)
+    mat = np.asarray(mat, dtype=float)
+    if mat.ndim == 1:
+        mat = mat[:, None]
+    if control is not None:
+        ci = header.index(control)
+        ctrl = mat[:, ci]
+        flux_idx = [i for i in range(len(header)) if i != ci]
+    else:
+        ctrl = np.arange(len(mat), dtype=float)
+        flux_idx = list(range(len(header)))
+    order = np.argsort(ctrl, kind="stable")
+    ctrl = ctrl[order]
+    F = {header[i]: mat[order, i] for i in flux_idx}
+    try:
+        qualif = qualification(header, mat, column=header[flux_idx[0]])
+    except Exception as exc:
+        return {"version": VERSION,
+                "qualification": {"qualifie": False,
+                                  "raisons": ["%s: %s" % (type(exc).__name__, exc)]},
+                "statut": "NON_QUALIFIE", "estimation": None,
+                "abstention": True, "raison": "qualification",
+                "verdict_regime": None, "prediction": "NON_DEMONTREE"}
+    base = {"version": VERSION,
+            "qualification": qualif,
+            "seuil_bruit": AIGUILLAGE_SEUIL_BRUIT,
+            "verdict_regime": None, "prediction": "NON_DEMONTREE"}
+    if not qualif.get("qualifie"):
+        return dict(base, statut="NON_QUALIFIE", estimation=None,
+                    abstention=True, raison="qualification")
+    # Ratio bruit médian sur colonnes.
+    ratios = []
+    for v in F.values():
+        sd = np.median(np.abs(np.diff(v))) / 0.6745 / np.sqrt(2)
+        ratios.append(sd / (v.std() + 1e-12))
+    nr = float(np.median(ratios)) if ratios else float("nan")
+    if not math.isfinite(nr):
+        return dict(base, statut="NON_QUALIFIE", route="refus",
+                    estimation=None, abstention=True,
+                    raison="noise_ratio_non_fini")
+    base["noise_ratio"] = nr
+    # Familles |corr| > 0,90 avec représentant, un vote par famille.
+    fams = []
+    for k, v in F.items():
+        placed = False
+        for rep, members in fams:
+            u = F[rep]
+            c = (abs(np.corrcoef(u, v)[0, 1])
+                 if u.std() > 0 and v.std() > 0 else 0.0)
+            if np.isfinite(c) and c > 0.90:
+                members.append(k)
+                placed = True
+                break
+        if not placed:
+            fams.append((k, [k]))
+    rng_x = float(ctrl[-1] - ctrl[0]) or 1.0
+    peaks = {k: float(ctrl[_pic_deriv(ctrl, v)]) for k, v in F.items()}
+    fp, fstab = [], []
+    for rep, members in fams:
+        fp.append(float(np.median([peaks[m] for m in members])))
+        st = []
+        for m in members:
+            pos = [(ctrl[_pic_deriv(ctrl, F[m], w)] - ctrl[0]) / rng_x
+                   for w in (3, 5, 9, 15)]
+            q = np.percentile(pos, [25, 75])
+            st.append(np.exp(-(q[1] - q[0]) / 0.05))
+        fstab.append(float(np.median(st)))
+    fp = np.array(fp)
+    scores = []
+    for i in range(len(fp)):
+        ds = [abs(fp[i] - fp[j]) / rng_x for j in range(len(fp)) if j != i]
+        coh = (float(np.mean(np.exp(-(np.array(ds) / 0.10) ** 2)))
+               if ds else 1.0)
+        scores.append(float(np.sqrt(max(coh, 1e-12)
+                                    * max(fstab[i], 1e-12))))
+    est_pics = _wmedian(list(fp), scores)
+    # Abstention pics.
+    srt = np.sort((fp - ctrl[0]) / rng_x)
+    groups = [[srt[0]]]
+    for v in srt[1:]:
+        if v - groups[-1][-1] > 0.10:
+            groups.append([v])
+        else:
+            groups[-1].append(v)
+    big = [g for g in groups if len(g) >= 2]
+    abst, raison = False, None
+    if len(big) >= 2 and np.median(big[-1]) - np.median(big[0]) > 0.15:
+        abst, raison = True, "deux_groupes_coherents_opposes"
+    iqr = (float(np.percentile(srt, 75) - np.percentile(srt, 25))
+           if len(srt) > 1 else 0.0)
+    if iqr > 0.20:
+        abst, raison = True, raison or "non_convergence_iqr"
+    base.update({
+        "familles": [{"representant": r, "membres": m} for r, m in fams],
+        "pics_par_colonne": peaks,
+        "pics_famille": [float(v) for v in fp],
+        "scores_famille": scores,
+        "estimation_pics_familles": est_pics,
+        "abstention_pics": abst, "raison_abstention_pics": raison})
+    thr = AIGUILLAGE_SEUIL_BRUIT
+    if thr / 1.5 <= nr <= thr * 1.5:
+        return dict(base, statut="ABSTENTION", route="ambigu",
+                    estimation=None, abstention=True,
+                    raison="aiguillage_ambigu")
+    if nr > thr:
+        Y = np.column_stack([F[header[i]] for i in flux_idx])
+        grille = grille_raffinee(ctrl, Y)
+        meilleur = grille.get("grille_uniforme", {}).get("meilleur")
+        est = (meilleur.get("threshold_control")
+               if isinstance(meilleur, dict) else None)
+        return dict(base, statut="LECTURE", route="bruite_scan",
+                    estimation=est, abstention=est is None,
+                    raison=None if est is not None
+                    else "BORD_NON_EVALUABLE", scan=grille)
+    return dict(base, statut="ABSTENTION" if abst else "LECTURE",
+                route="lisse_pics",
+                estimation=None if abst else est_pics,
+                abstention=abst, raison=raison)
+
+def route_aiguillage(argv=None):
+    """Route canonique --aiguillage, contrat en gouvernance."""
+    ap = argparse.ArgumentParser(
+        description="Aiguillage bruit : scan si bruité, pics "
+                    "familles si lisse, abstention si ambigu/opposé")
+    ap.add_argument("--input", required=True)
+    ap.add_argument("--control")
+    ap.add_argument("--output")
+    q = ap.parse_args(argv)
+    header, mat = charger_tableau(q.input)
+    try:
+        out = aiguillage(header, mat, control=q.control)
+    except ValueError as exc:
+        ap.error(str(exc))
+    out["source"] = q.input
+    out["provenance"] = ("fichier fourni par l'appelant ; nature des "
+                         "lignes et de l'axe à déclarer par l'appelant")
+    emettre(out, q.output)
+    return 0 if out["qualification"].get("qualifie") else 2
+
+def aiguillage_autotest():
+    """Autotest logiciel aiguillage, aucun verdict scientifique."""
+    rng = np.random.default_rng(20261227)
+    x = np.linspace(0, 10, 400)
+    y = 1 / (1 + np.exp(-2 * (x - 5.0)))
+    lisse = aiguillage(["x", "y", "y2"],
+                          np.column_stack([x, y, 2 * y]),
+                          control="x")
+    bruite = aiguillage(
+        ["x", "y", "bruit"],
+        np.column_stack([x, y + rng.normal(0, 0.3, 400),
+                         rng.normal(0, 1, 400)]), control="x")
+    tests = {
+        "lisse_route_pics": lisse["route"] == "lisse_pics"
+        and lisse["estimation"] is not None
+        and abs(lisse["estimation"] - 5.0) < 0.5,
+        "bruite_route_scan": bruite["route"] == "bruite_scan",
+        "familles_un_vote": any(
+            set(f["membres"]) >= {"y", "y2"} for f in lisse["familles"]),
+        "jamais_regime": lisse["verdict_regime"] is None
+        and bruite["prediction"] == "NON_DEMONTREE",
+        "seuil_calibre_ecrit": AIGUILLAGE_SEUIL_BRUIT > 0,
+    }
+    return {"all_passed": all(tests.values()),
+            "passed": sum(tests.values()), "total": len(tests),
+            "checks": tests, "scope": "aiguillage_logiciel_seulement"}
+# Hybride supervisé explicite — non certifié, jamais diagnostic, décision humaine.
+
+HYBRIDE_LABELS = {
+    "statut": "NON_CERTIFIE",
+    "usage": "PROTOTYPE_RECHERCHE_SUPERVISION_HUMAINE_OBLIGATOIRE",
+    "diagnostic_automatise": False,
+    "conclusion_clinique": None,
+}
+
+def _hybride_sigmoid(z):
+    """Sigmoïde logistique."""
+    z = np.clip(np.asarray(z, dtype=float), -60.0, 60.0)
+    return 1.0 / (1.0 + np.exp(-z))
+
+def _hybride_auc(y, p):
+    """AUC rang de Mann-Whitney."""
+    y = np.asarray(y, dtype=int).ravel()
+    p = np.asarray(p, dtype=float).ravel()
+    pos, neg = p[y == 1], p[y == 0]
+    if not len(pos) or not len(neg):
+        return None
+    ranks = np.argsort(np.argsort(p), kind="stable").astype(float) + 1.0
+    # Rang moyen en cas d'égalités.
+    order = np.argsort(p, kind="stable")
+    sorted_p = p[order]
+    i = 0
+    avg = ranks.copy()
+    while i < len(p):
+        j = i
+        while j + 1 < len(p) and sorted_p[j + 1] == sorted_p[i]:
+            j += 1
+        avg[order[i:j + 1]] = np.mean(ranks[order[i:j + 1]])
+        i = j + 1
+    return float((avg[y == 1].sum() - len(pos) * (len(pos) + 1) / 2.0)
+                 / (len(pos) * len(neg)))
+
+def _hybride_metrics(y, p, threshold):
+    """Métriques au seuil : rappel, précision, coûts."""
+    y = np.asarray(y, dtype=int).ravel()
+    p = np.asarray(p, dtype=float).ravel()
+    pred = (p >= float(threshold)).astype(int)
+    tp = int(np.sum((pred == 1) & (y == 1)))
+    tn = int(np.sum((pred == 0) & (y == 0)))
+    fp = int(np.sum((pred == 1) & (y == 0)))
+    fn = int(np.sum((pred == 0) & (y == 1)))
+    def ratio(a, b):
+        return float(a / b) if b else None
+    bins = np.linspace(0.0, 1.0, 11)
+    ece, table = 0.0, []
+    for lo, hi in zip(bins[:-1], bins[1:]):
+        m = (p >= lo) & (p < hi if hi < 1.0 else p <= hi)
+        if np.any(m):
+            gap = abs(float(np.mean(p[m])) - float(np.mean(y[m])))
+            ece += float(np.mean(m)) * gap
+            table.append({"bin": [float(lo), float(hi)], "n": int(np.sum(m)),
+                          "prob_moyenne": float(np.mean(p[m])),
+                          "taux_observe": float(np.mean(y[m]))})
+    return {
+        "n": int(len(y)), "tp": tp, "tn": tn, "fp": fp, "fn": fn,
+        "exactitude": ratio(tp + tn, len(y)),
+        "rappel_sensibilite": ratio(tp, tp + fn),
+        "specificite": ratio(tn, tn + fp),
+        "precision": ratio(tp, tp + fp),
+        "taux_faux_positifs": ratio(fp, fp + tn),
+        "auc": _hybride_auc(y, p),
+        "brier": float(np.mean((p - y) ** 2)) if len(y) else None,
+        "ece_10_bins": float(ece), "calibration_bins": table,
+        "seuil": float(threshold),
+    }
+
+def _hybride_stratified_folds(y, n_folds=5, seed=0):
+    """Plis stratifiés déterministes par graine."""
+    y = np.asarray(y, dtype=int).ravel()
+    rng = np.random.default_rng(seed)
+    folds = [[] for _ in range(int(n_folds))]
+    for cls in (0, 1):
+        idx = np.flatnonzero(y == cls)
+        rng.shuffle(idx)
+        for k, part in enumerate(np.array_split(idx, int(n_folds))):
+            folds[k].extend(part.tolist())
+    return [np.array(sorted(f), dtype=int) for f in folds]
+
+def _hybride_fit_logistic(X, y, l2=1.0, max_iter=100):
+    """Régression logistique L2 propre, Newton, intercept non pénalisé."""
+    X = np.asarray(X, dtype=float)
+    y = np.asarray(y, dtype=float).ravel()
+    mu, sd = X.mean(axis=0), X.std(axis=0)
+    sd = np.where(sd > 0, sd, 1.0)
+    Z = np.column_stack([np.ones(len(X)), (X - mu) / sd])
+    w = np.zeros(Z.shape[1])
+    penalty = np.eye(Z.shape[1]) * float(l2)
+    penalty[0, 0] = 0.0
+    for _ in range(int(max_iter)):
+        p = _hybride_sigmoid(Z @ w)
+        grad = Z.T @ (p - y) + penalty @ w
+        s = np.clip(p * (1.0 - p), 1e-9, None)
+        hess = (Z.T * s) @ Z + penalty + np.eye(Z.shape[1]) * 1e-9
+        step = np.linalg.solve(hess, grad)
+        w -= step
+        if np.max(np.abs(step)) < 1e-10:
+            break
+    return {"mu": mu, "sd": sd, "w": w, "l2": float(l2)}
+
+def _hybride_predict_logit(model, X):
+    """Logits du modèle logistique entraîné."""
+    X = np.asarray(X, dtype=float)
+    Z = np.column_stack([np.ones(len(X)), (X - model["mu"]) / model["sd"]])
+    return Z @ model["w"]
+
+def _hybride_fit_platt(logits, y):
+    """Calibration de Platt sur logits."""
+    z = np.asarray(logits, dtype=float).ravel()
+    yy = np.asarray(y, dtype=float).ravel()
+    a, b = 1.0, 0.0
+    for _ in range(100):
+        p = _hybride_sigmoid(a * z + b)
+        r = p - yy
+        s = np.clip(p * (1.0 - p), 1e-9, None)
+        grad = np.array([np.sum(r * z), np.sum(r)])
+        hess = np.array([[np.sum(s * z * z), np.sum(s * z)],
+                         [np.sum(s * z), np.sum(s)]]) + np.eye(2) * 1e-9
+        step = np.linalg.solve(hess, grad)
+        a, b = a - step[0], b - step[1]
+        if np.max(np.abs(step)) < 1e-12:
+            break
+    return {"methode": "platt", "a": float(a), "b": float(b)}
+
+def _hybride_fit_isotonic(p, y):
+    """Régression isotonique PAVA sur probabilités hors pli."""
+    p = np.asarray(p, dtype=float).ravel()
+    y = np.asarray(y, dtype=float).ravel()
+    order = np.argsort(p, kind="stable")
+    xs, ys = p[order], y[order]
+    vals, weights, starts = [], [], []
+    for i, v in enumerate(ys):
+        vals.append(float(v)); weights.append(1.0); starts.append(i)
+        while len(vals) > 1 and vals[-2] > vals[-1]:
+            w = weights[-2] + weights[-1]
+            v2 = (vals[-2] * weights[-2] + vals[-1] * weights[-1]) / w
+            vals[-2:] = [v2]; weights[-2:] = [w]; starts.pop()
+    fitted = np.empty(len(ys))
+    bounds = starts + [len(ys)]
+    for k, v in enumerate(vals):
+        fitted[bounds[k]:bounds[k + 1]] = v
+    return {"methode": "isotonique", "x": xs.tolist(),
+            "y": np.clip(fitted, 0.0, 1.0).tolist()}
+
+def _hybride_calibrate(calibrator, logits):
+    """Probabilité calibrée depuis un logit."""
+    logits = np.asarray(logits, dtype=float)
+    if calibrator is None or calibrator.get("methode") == "aucune":
+        return _hybride_sigmoid(logits)
+    if calibrator["methode"] == "platt":
+        return _hybride_sigmoid(calibrator["a"] * logits + calibrator["b"])
+    p = _hybride_sigmoid(logits)
+    return np.interp(p, calibrator["x"], calibrator["y"])
+
+def _hybride_choose_threshold(y, p, target_recall=0.98, cost_fn=20.0):
+    """Seuil coût asymétrique : rappel cible d'abord, sinon coût minimal."""
+    y = np.asarray(y, dtype=int).ravel()
+    p = np.asarray(p, dtype=float).ravel()
+    candidates = np.unique(np.concatenate([[0.0], p, [1.0]]))
+    rows = []
+    for t in candidates:
+        m = _hybride_metrics(y, p, float(t))
+        rows.append((float(t), m))
+    ok = [(t, m) for t, m in rows
+          if (m["rappel_sensibilite"] or 0.0) >= float(target_recall)]
+    if ok:
+        # Plus haut seuil atteignant le rappel : moins de faux positifs.
+        t, m = max(ok, key=lambda r: r[0])
+        regle = "rappel_cible_atteint_seuil_maximal"
+    else:
+        t, m = min(rows, key=lambda r: float(cost_fn) * r[1]["fn"] + r[1]["fp"])
+        regle = "rappel_cible_non_atteint_cout_minimal"
+    return {"seuil": float(t), "regle": regle,
+            "rappel_cible": float(target_recall), "cout_fn": float(cost_fn),
+            "cout_fp": 1.0, "metriques_calibration": m}
+
+def _hybride_audit(header, X, y, feature_names):
+    """Couche 1 : qualification, dual zscore, dérive d'échelles."""
+    X = np.asarray(X, dtype=float)
+    y = np.asarray(y, dtype=int).ravel()
+    mat = np.column_stack([X, y.astype(float)])
+    qual = qualification(list(feature_names) + ["label"], mat,
+                            column=feature_names[0], order="unordered")
+    dual = cascade_dual_zscore(list(feature_names) + ["label"], mat, "label")
+    const = [feature_names[j] for j in range(X.shape[1])
+             if np.ptp(X[:, j]) == 0]
+    dup = []
+    for j in range(X.shape[1]):
+        for k in range(j):
+            if np.array_equal(X[:, j], X[:, k]):
+                dup.append([feature_names[k], feature_names[j]])
+    return {
+        "qualification": qual, "dual_zscore": dual,
+        "colonnes_constantes": const, "colonnes_dupliquees": dup,
+        "n": int(len(y)), "prevalence_label": float(np.mean(y)),
+        "valeurs_finies": bool(np.isfinite(X).all()),
+        "note": "audit agnostique avant modèle ; dual zscore diagnostic, "
+                "pas verdict ; stabilité à lire en unités brutes",
+    }
+
+def _hybride_subgroup_bias(y, p, threshold, groups):
+    """Métriques par sous-groupe, descriptif."""
+    if groups is None:
+        return {"statut": "NON_EVALUE", "raison": "aucune colonne groupe fournie"}
+    groups = np.asarray(groups).ravel()
+    out = {}
+    for g in sorted(set(groups.tolist()), key=str):
+        m = groups == g
+        met = _hybride_metrics(y[m], p[m], threshold)
+        met["avertissement_petit_n"] = bool(np.sum(m) < 30)
+        out[str(g)] = met
+    recalls = [v["rappel_sensibilite"] for v in out.values()
+               if v["rappel_sensibilite"] is not None]
+    fprs = [v["taux_faux_positifs"] for v in out.values()
+            if v["taux_faux_positifs"] is not None]
+    return {"statut": "DESCRIPTIF_NON_CONCLUANT", "par_groupe": out,
+            "ecart_rappel_max": (float(max(recalls) - min(recalls))
+                                 if len(recalls) > 1 else None),
+            "ecart_fpr_max": (float(max(fprs) - min(fprs))
+                              if len(fprs) > 1 else None),
+            "note": "écarts descriptifs ; aucune conclusion d'équité "
+                    "sans protocole, effectifs et revue humaine"}
+
+def hybride_certification_checklist():
+    """Dossier SaMD : checklist seulement, jamais une certification."""
+    items = [
+        ("usage_prevu_et_population", "A_DEFINIR_PAR_RESPONSABLE_QUALIFIE"),
+        ("gestion_risque_iso_14971", "NON_FAIT"),
+        ("systeme_qualite_iso_13485", "NON_FAIT"),
+        ("cycle_vie_logiciel_iec_62304", "NON_FAIT"),
+        ("aptitude_utilisation_iec_62366", "NON_FAIT"),
+        ("evaluation_clinique_multicentrique", "NON_FAIT"),
+        ("biais_sous_groupes_protocole", "NON_FAIT"),
+        ("gouvernance_donnees_et_consentement", "NON_FAIT"),
+        ("cybersecurite_et_journalisation", "NON_FAIT"),
+        ("surveillance_post_commercialisation", "NON_FAIT"),
+        ("supervision_medecin", "OBLIGATOIRE_DANS_INTERFACE"),
+        ("juridiction_et_autorite_reglementaire", "NON_DETERMINEES"),
+    ]
+    return {"statut": "NON_CERTIFIE", "certification": None,
+            "checklist": [{"item": k, "etat": v} for k, v in items],
+            "note": "le code ne certifie rien ; certification = processus "
+                    "externe, autorité compétente et responsable qualifié"}
+
+def hybride_decision_humaine(probability, threshold,
+                                clinician_id=None, decision=None,
+                                rationale=None):
+    """Interface médecin : sortie en attente, jamais un diagnostic."""
+    base = {"probabilite_modele": float(probability),
+            "seuil": float(threshold),
+            "drapeau_revue_humaine": bool(probability >= threshold),
+            "diagnostic": None, "statut": "EN_ATTENTE_DECISION_HUMAINE",
+            "etiquettes": dict(HYBRIDE_LABELS)}
+    if decision is None:
+        return base
+    if not clinician_id or not str(clinician_id).strip():
+        raise ValueError("clinician_id requis pour enregistrer une décision")
+    if decision not in ("revue_supplementaire", "pas_de_revue",
+                        "donnees_insuffisantes"):
+        raise ValueError("decision humaine hors vocabulaire contrôlé")
+    base.update({"statut": "DECISION_HUMAINE_ENREGISTREE",
+                 "clinician_id": str(clinician_id),
+                 "decision_humaine": decision,
+                 "justification": rationale,
+                 "note": "décision de revue, pas diagnostic du logiciel"})
+    return base
+
+def hybride_train(X, y, feature_names=None, groups=None, enabled=False,
+                     l2=1.0, n_folds=5, seed=0, calibration="platt",
+                     target_recall=0.98, cost_fn=20.0, n_boot=200,
+                     descriptive_bord=False):
+    """Couches 1+2 : audit puis logistique L2 calibrée, si activée."""
+    if not enabled:
+        return {"statut": "NON_ACTIVE_EXPLICITE_REQUIS", "active": False,
+                "etiquettes": dict(HYBRIDE_LABELS),
+                "note": "couche hybride non active par défaut ; cœur "
+                        "C1-C8 agnostique inchangé"}
+    X = np.asarray(X, dtype=float)
+    y = np.asarray(y, dtype=int).ravel()
+    if X.ndim != 2 or len(X) != len(y) or len(y) < 40:
+        raise ValueError("X 2D, y aligné, n>=40 requis")
+    if set(np.unique(y)) != {0, 1} or not np.isfinite(X).all():
+        raise ValueError("labels binaires 0/1 et X fini requis")
+    feature_names = list(feature_names or
+                         ["x%d" % j for j in range(X.shape[1])])
+    audit = _hybride_audit(feature_names, X, y, feature_names)
+    if not audit["qualification"].get("qualifie"):
+        return {"statut": "REFUSE_QUALIFICATION", "active": True,
+                "audit": audit, "etiquettes": dict(HYBRIDE_LABELS),
+                "diagnostic": None}
+    folds = _hybride_stratified_folds(y, n_folds=n_folds, seed=seed)
+    oof_logits = np.empty(len(y))
+    for test in folds:
+        train = np.setdiff1d(np.arange(len(y)), test)
+        model = _hybride_fit_logistic(X[train], y[train], l2=l2)
+        oof_logits[test] = _hybride_predict_logit(model, X[test])
+    if calibration == "platt":
+        calibrator = _hybride_fit_platt(oof_logits, y)
+    elif calibration == "isotonique":
+        calibrator = _hybride_fit_isotonic(_hybride_sigmoid(oof_logits), y)
+    elif calibration == "aucune":
+        calibrator = {"methode": "aucune"}
+    else:
+        raise ValueError("calibration: platt, isotonique ou aucune")
+    oof_p = _hybride_calibrate(calibrator, oof_logits)
+    choice = _hybride_choose_threshold(y, oof_p, target_recall, cost_fn)
+    threshold = choice["seuil"]
+    final = _hybride_fit_logistic(X, y, l2=l2)
+    # Bootstrap des métriques hors pli, lignes appariées.
+    rng = np.random.default_rng(seed)
+    boots = []
+    for _ in range(int(n_boot)):
+        idx = rng.integers(0, len(y), len(y))
+        if len(np.unique(y[idx])) < 2:
+            continue
+        mm = _hybride_metrics(y[idx], oof_p[idx], threshold)
+        boots.append([mm["auc"], mm["rappel_sensibilite"],
+                      mm["specificite"]])
+    boots = np.array([[np.nan if v is None else v for v in r]
+                      for r in boots], dtype=float)
+    def ci(col):
+        v = boots[:, col][np.isfinite(boots[:, col])]
+        return ([float(np.percentile(v, 2.5)),
+                 float(np.percentile(v, 97.5))] if len(v) else None)
+    # Walk-forward supervisé seulement si ordre fourni par l'appelant :
+    # ici axe = score hors pli, lecture cascade descriptive sans fuite.
+    wf = cascade_walk_forward(oof_p, X)
+    boot_axis = cascade_bootstrap_ci(oof_p, X, n_boot=min(100, n_boot),
+                                   seed=seed)
+    anti_bord = anti_bord_hybride(y, threshold, groups=groups)
+    if not anti_bord["evaluable"] and not descriptive_bord:
+        return {"statut": "BORD_NON_EVALUABLE", "active": True,
+                "anti_bord": anti_bord, "audit_couche1": audit,
+                "choix_seuil": choice, "modele": None,
+                "etiquettes": dict(HYBRIDE_LABELS),
+                "diagnostic": None, "conclusion_clinique": None,
+                "note": "seuil ou effectifs au bord : aucun modèle "
+                        "rapporté sauf lecture descriptive explicite"}
+    return {
+        "statut": "ENTRAINE_PROTOTYPE_NON_CERTIFIE", "active": True,
+        "anti_bord": anti_bord,
+        "lecture_descriptive_bord": bool(
+            descriptive_bord and not anti_bord["evaluable"]),
+        "version": VERSION,
+        "etiquettes": dict(HYBRIDE_LABELS),
+        "audit_couche1": audit,
+        "modele": {"type": "regression_logistique_L2_numpy",
+                   "feature_names": feature_names,
+                   "mu": final["mu"].tolist(), "sd": final["sd"].tolist(),
+                   "w": final["w"].tolist(), "l2": float(l2),
+                   "calibrator": calibrator, "seuil": threshold},
+        "choix_seuil": choice,
+        "validation_croisee_stratifiee": {
+            "n_folds": int(n_folds), "seed": int(seed),
+            "metriques_hors_pli": _hybride_metrics(y, oof_p, threshold),
+            "bootstrap_ic95": {"auc": ci(0), "rappel": ci(1),
+                               "specificite": ci(2)},
+            "bootstrap_axe_v62": boot_axis, "walk_forward_v62": wf},
+        "biais_sous_groupes": _hybride_subgroup_bias(
+            y, oof_p, threshold, groups),
+        "certification": hybride_certification_checklist(),
+        "supervision": "decision_humaine_obligatoire",
+        "diagnostic": None, "conclusion_clinique": None,
+    }
+
+def hybride_predict(trained, X, groups=None):
+    """Probabilités + drapeaux de revue ; jamais un diagnostic."""
+    if not trained.get("active") or "modele" not in trained:
+        return {"statut": "NON_ACTIVE_OU_NON_ENTRAINE", "diagnostic": None,
+                "etiquettes": dict(HYBRIDE_LABELS)}
+    m = trained["modele"]
+    model = {"mu": np.array(m["mu"]), "sd": np.array(m["sd"]),
+             "w": np.array(m["w"])}
+    logits = _hybride_predict_logit(model, np.asarray(X, dtype=float))
+    p = _hybride_calibrate(m["calibrator"], logits)
+    return {"statut": "EN_ATTENTE_DECISION_HUMAINE",
+            "probabilites": p.tolist(), "seuil": m["seuil"],
+            "drapeaux_revue_humaine": (p >= m["seuil"]).tolist(),
+            "diagnostic": None, "etiquettes": dict(HYBRIDE_LABELS)}
+
+def hybride_validation_multicentrique(cohorts, enabled=False, **kw):
+    """Leave-one-center-out : cohorte externe jamais dans l'entraînement."""
+    if not enabled:
+        return {"statut": "NON_ACTIVE_EXPLICITE_REQUIS", "active": False,
+                "etiquettes": dict(HYBRIDE_LABELS)}
+    names = list(cohorts)
+    if len(names) < 2:
+        raise ValueError("au moins deux cohortes/centres requis")
+    results = {}
+    for held in names:
+        Xtr = np.vstack([np.asarray(cohorts[n][0], float)
+                         for n in names if n != held])
+        ytr = np.concatenate([np.asarray(cohorts[n][1], int).ravel()
+                              for n in names if n != held])
+        Xte = np.asarray(cohorts[held][0], float)
+        yte = np.asarray(cohorts[held][1], int).ravel()
+        gte = cohorts[held][2] if len(cohorts[held]) > 2 else None
+        trained = hybride_train(Xtr, ytr, enabled=True, **kw)
+        pred = hybride_predict(trained, Xte)
+        p = np.array(pred["probabilites"])
+        results[str(held)] = {
+            "n_externe": int(len(yte)),
+            "metriques_externes": _hybride_metrics(
+                yte, p, trained["modele"]["seuil"]),
+            "biais_sous_groupes": _hybride_subgroup_bias(
+                yte, p, trained["modele"]["seuil"], gte),
+            "cohorte_dans_entrainement": False}
+    return {"statut": "VALIDATION_EXTERNE_DESCRIPTIVE_NON_CERTIFIEE",
+            "protocole": "leave-one-center-out, cohortes jamais mélangées "
+                         "avec la cohorte testée, seuil figé hors cohorte",
+            "par_centre": results,
+            "certification": hybride_certification_checklist(),
+            "diagnostic": None, "conclusion_clinique": None,
+            "etiquettes": dict(HYBRIDE_LABELS)}
+
+def route_hybride_moteur(argv=None):
+    """Moteur hybride : inactif sans activation explicite."""
+    ap = argparse.ArgumentParser(
+        description="Hybride supervisé explicite, NON CERTIFIÉ, "
+                    "supervision humaine obligatoire")
+    ap.add_argument("--input", required=True)
+    ap.add_argument("--label", required=True)
+    ap.add_argument("--group")
+    ap.add_argument("--center")
+    ap.add_argument("--enable-hybride", action="store_true",
+                    help="activation explicite requise")
+    ap.add_argument("--l2", type=float, default=1.0)
+    ap.add_argument("--folds", type=int, default=5)
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--calibration", default="platt",
+                    choices=["platt", "isotonique", "aucune"])
+    ap.add_argument("--target-recall", type=float, default=0.98)
+    ap.add_argument("--cost-fn", type=float, default=20.0)
+    ap.add_argument("--descriptive-bord", action="store_true")
+    ap.add_argument("--output")
+    q = ap.parse_args(argv)
+    if not q.enable_hybride:
+        out = {"statut": "NON_ACTIVE_EXPLICITE_REQUIS", "active": False,
+               "etiquettes": dict(HYBRIDE_LABELS),
+               "note": "relancer avec --enable-hybride pour activer"}
+        emettre(out, q.output)
+        return 2
+    header, mat = charger_tableau(q.input)
+    li = header.index(q.label)
+    gi = header.index(q.group) if q.group else None
+    ci = header.index(q.center) if q.center else None
+    feat = [j for j in range(len(header)) if j not in (li, gi, ci)]
+    X, y = mat[:, feat], mat[:, li].astype(int)
+    groups = mat[:, gi] if gi is not None else None
+    out = hybride_train(
+        X, y, feature_names=[header[j] for j in feat], groups=groups,
+        enabled=True, l2=q.l2, n_folds=q.folds, seed=q.seed,
+        calibration=q.calibration, target_recall=q.target_recall,
+        cost_fn=q.cost_fn, descriptive_bord=q.descriptive_bord)
+    if ci is not None and out.get("modele"):
+        cohorts = {}
+        for c in sorted(set(mat[:, ci].tolist())):
+            m = mat[:, ci] == c
+            cohorts[str(c)] = (X[m], y[m],
+                               groups[m] if groups is not None else None)
+        out["validation_multicentrique"] =\
+            hybride_validation_multicentrique(
+                cohorts, enabled=True, l2=q.l2, n_folds=q.folds,
+                seed=q.seed, calibration=q.calibration,
+                target_recall=q.target_recall, cost_fn=q.cost_fn)
+    out["source"] = q.input
+    out["provenance"] = ("fichier fourni par l'appelant ; nature des "
+                         "lignes à déclarer par l'appelant, aucune "
+                         "donnée embarquée")
+    emettre(out, q.output)
+    return 0
+
+def hybride_autotest():
+    """Autotest logiciel hybride, aucun verdict scientifique."""
+    rng = np.random.default_rng(20261227)
+    # Synthétique étiqueté, aucun patient, aucune conclusion clinique.
+    def cohort(n, shift):
+        y = rng.integers(0, 2, n)
+        X = rng.normal(0, 1, (n, 4)) + shift
+        X[:, 0] += 1.6 * y
+        X[:, 1] += 0.9 * y
+        groups = rng.integers(0, 2, n)
+        return X, y, groups
+    X, y, groups = cohort(240, 0.0)
+    inactif = hybride_train(X, y)
+    trained = hybride_train(X, y, groups=groups, enabled=True,
+                               n_boot=30)
+    pred = hybride_predict(trained, X[:5])
+    multi = hybride_validation_multicentrique(
+        {"synthetique_A": cohort(160, 0.0),
+         "synthetique_B": cohort(160, 0.25)},
+        enabled=True, n_boot=10)
+    attente = hybride_decision_humaine(0.9, 0.5)
+    decide = hybride_decision_humaine(
+        0.9, 0.5, clinician_id="clinicien-test",
+        decision="revue_supplementaire", rationale="autotest synthétique")
+    met = trained["validation_croisee_stratifiee"]["metriques_hors_pli"]
+    tests = {
+        "non_actif_par_defaut": inactif["statut"] == "NON_ACTIVE_EXPLICITE_REQUIS",
+        "audit_qualification": trained["audit_couche1"]["qualification"]["qualifie"],
+        "auc_synthetique": (met["auc"] or 0) > 0.75,
+        "seuil_cout_asymetrique": trained["choix_seuil"]["cout_fn"] == 20.0,
+        "calibration_presente": met["brier"] is not None,
+        "sous_groupes": trained["biais_sous_groupes"]["statut"]
+                        == "DESCRIPTIF_NON_CONCLUANT",
+        "multicentrique_separe": all(
+            not v["cohorte_dans_entrainement"]
+            for v in multi["par_centre"].values()),
+        "non_certifie": trained["certification"]["statut"] == "NON_CERTIFIE",
+        "pas_de_diagnostic": pred["diagnostic"] is None
+                             and attente["diagnostic"] is None,
+        "decision_humaine": decide["statut"]
+                            == "DECISION_HUMAINE_ENREGISTREE",
+    }
+    return {"all_passed": all(tests.values()), "passed": sum(tests.values()),
+            "total": len(tests), "checks": tests,
+            "scope": "hybride_synthetique_logiciel_non_certifie"}
+
+def route_hybride(argv=None):
+    """Hybride explicite seulement : inactif sans --enable-hybride,
+    jamais diagnostic."""
+    import contextlib, io
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rc = route_hybride_moteur(argv)
+    texte = buf.getvalue()
+    try:
+        out = json.loads(texte)
+    except Exception:
+        sys.stdout.write(texte)
+        return int(rc or 0)
+    if isinstance(out, dict) and out.get("statut") == "NON_ACTIVE_EXPLICITE_REQUIS":
+        out["statut"] = "NON_ACTIVE_EXPLICITE_REQUIS"
+        out["note"] = ("relancer avec --enable-hybride pour activer "
+                       "explicitement ; non certifié, jamais diagnostic")
+    # --output éventuel : réécrire le fichier avec l'étiquette propre.
+    output = None
+    argv = list(argv or [])
+    for i, a in enumerate(argv):
+        if a == "--output" and i + 1 < len(argv):
+            output = argv[i + 1]
+        elif a.startswith("--output="):
+            output = a.split("=", 1)[1]
+    emettre(out, output)
+    return int(rc or 0)
+# Rotation unifiée — rotations brutes, familles, cascades mono, qui mène/suit.
+
+def _resume_axe(resultats, n, descriptive_bord=False):
+    """Résumé rotation : seuil masqué si anti-bord strict échoue."""
+    rows = {}
+    for ctrl, r in resultats.items():
+        split = r.get("split_idx")
+        ab = anti_bord_seuil(n, split) if split is not None else {
+            "statut": "BORD_NON_EVALUABLE", "evaluable": False,
+            "raison": r.get("non_evaluable_reason") or "split absent"}
+        seuil = r.get("boundary_control")
+        if not ab["evaluable"] and not descriptive_bord:
+            seuil = None
+        rows[ctrl] = {
+            "controle": ctrl,
+            "flux_analyses": "toutes les autres colonnes",
+            "controle_jamais_analyse": True,
+            "verdict_axe": r.get("verdict"),
+            "maxsep": r.get("maxsep_reel"),
+            "seuil_controle": seuil,
+            "seuil_pct": r.get("t0_pct") if (
+                ab["evaluable"] or descriptive_bord) else None,
+            "split_idx": split,
+            "p_permutation": r.get("p_empirique_sup"),
+            "q_bh_fdr": r.get("q_bh"),
+            "plateau": r.get("plateau_flag"),
+            "width90": r.get("width90"),
+            "top_fluxes": r.get("top_fluxes"),
+            "anti_bord": ab,
+            "etiquette": ("DESCRIPTIF_BORD"
+                          if descriptive_bord and not ab["evaluable"]
+                          else None),
+        }
+    return rows
+
+def _ordre_cascades(cascades):
+    """Qui mène, qui suit : seuils centraux évaluables triés en pct."""
+    rows = []
+    for nom, casc in cascades.items():
+        central = None
+        for zone in (casc or {}).get("zones", []):
+            if zone.get("zone") == "central":
+                central = zone
+        seuil = (central or {}).get("seuil") or {}
+        if seuil.get("threshold_pct") is not None:
+            rows.append({"nom": nom,
+                         "seuil_pct": seuil["threshold_pct"],
+                         "seuil_controle": seuil.get("threshold_control"),
+                         "score": seuil.get("score_maxsep_cohen")})
+    rows.sort(key=lambda r: r["seuil_pct"])
+    for i, row in enumerate(rows):
+        row["rang_arrivee"] = i + 1
+        row["role"] = ("mene" if i == 0 else
+                       "suit_dernier" if i == len(rows) - 1 else "suit")
+    return rows
+
+def rotation(header, mat, control, seed=20261227, n_null=39,
+                n_boot=100, descriptive_bord=False,
+                declared_families=None):
+    """Rotation unifiée axe cible / contrôle / flux.
+
+    Trois lectures du même tableau, jamais moyennées :
+    1. rotations brutes : chaque colonne contrôle à tour de rôle,
+       les autres flux, nul permutation, FDR Benjamini-Hochberg ;
+    2. rotations de familles : flux dérivés regroupés, un vote
+       par famille, même rotation sur la table des familles ;
+    3. cascades mono : chaque flux hors contrôle cible lu seul
+       le long de l'axe cible, cascade individuelle 5 seuils.
+    Plus l'aiguillage bruit sur l'axe cible. Qualification
+    d'abord, anti-bord strict sur chaque seuil rapporté.
+    Qui mène / qui suit est lu par loupe, aucun consensus exigé,
+    aucun verdict de régime, prédiction non démontrée.
+    """
+    header = list(header)
+    mat = np.asarray(mat, dtype=float)
+    if mat.ndim != 2 or mat.shape[1] != len(header):
+        raise ValueError("rotation : matrice 2D alignée sur l'en-tête")
+    if len(set(header)) != len(header):
+        raise ValueError("rotation : en-têtes dupliqués refusés")
+    if control not in header:
+        raise ValueError("rotation : contrôle inconnu %r" % (control,))
+    if not np.isfinite(mat).all():
+        raise ValueError("rotation : valeurs non finies refusées, "
+                         "aucun filtrage silencieux")
+    flux = [h for h in header if h != control]
+    if len(flux) < 1 or len(header) < 2:
+        raise ValueError("rotation : au moins un flux hors contrôle")
+    if int(n_null) < 0 or int(n_boot) < 0:
+        raise ValueError("rotation : n_null et n_boot >= 0")
+    qualif = qualification(header, mat, column=flux[0])
+    out = {
+        "version": VERSION,
+        "mode": "rotation_unifiee",
+        "axe_cible_controle": control,
+        "flux": flux,
+        "n": int(len(mat)),
+        "qualification": qualif,
+        "rotations_brutes": None,
+        "rotations_familles": None,
+        "cascades_mono": None,
+        "aiguillage": None,
+        "qui_mene_qui_suit": None,
+        "verdict_regime": None,
+        "prediction": "NON_DEMONTREE",
+        "conclusion_clinique": None,
+        "note": ("trois loupes côte à côte, jamais moyennées ; "
+                 "plusieurs seuils en chaîne causale possibles, "
+                 "aucun consensus exigé ; analyse seulement"),
+    }
+    if not qualif.get("qualifie"):
+        out["statut"] = "NON_QUALIFIE"
+        out["note"] = "non qualifié : rotations non calculées"
+        return out
+    n = len(mat)
+    # 1. Rotations brutes, chaque colonne contrôle à tour de rôle.
+    brut = axe_externe((header, mat), control, seed=int(seed),
+                       n_nulls=int(n_null), null_mode="permute",
+                       rotations=True, jobs=1)
+    out["rotations_brutes"] = {
+        "n_null_par_controle": int(n_null),
+        "nul": "permutation lignes entières, FDR Benjamini-Hochberg",
+        "par_controle": _resume_axe(
+            brut["resultats"], n, descriptive_bord),
+    }
+    # 2. Rotations de familles, un vote par famille.
+    agg = familles_agreger(header, mat, control, declared_families)
+    fam_header = [control] + agg["family_names"]
+    fam_mat = np.column_stack([agg["control_values"], agg["Y"]])
+    fam = axe_externe((fam_header, fam_mat), control, seed=int(seed),
+                      n_nulls=int(n_null), null_mode="permute",
+                      rotations=True, jobs=1)
+    out["rotations_familles"] = {
+        "familles": agg["families"],
+        "n_flux": agg["n_flux"], "n_familles": agg["n_families"],
+        "n_null_par_controle": int(n_null),
+        "par_controle": _resume_axe(
+            fam["resultats"], n, descriptive_bord),
+    }
+    # Cascades de familles le long de l'axe cible, pour l'ordre.
+    ctrl_vals = agg["control_values"]
+    casc_fam = {}
+    for j, nom in enumerate(agg["family_names"]):
+        casc_fam[nom] = cascade_seuils(
+            ctrl_vals, agg["Y"][:, [j]],
+            descriptive_bord=descriptive_bord)
+    # 3. Cascades mono, chaque flux seul le long de l'axe cible.
+    mono = mono_colonne(header, mat, column=flux[0], control=control,
+                           all_columns=True, seed=int(seed),
+                           n_boot=int(n_boot), n_null=0,
+                           descriptive_bord=descriptive_bord)
+    par_col = (mono["comparaison_toutes_colonnes"]
+               ["resultats_par_colonne"])
+    casc_mono = {nom: par_col[nom]["cascade_individuelle_5_seuils"]
+                 for nom in flux}
+    out["cascades_mono"] = {
+        "par_flux": {nom: {
+            "cascade_individuelle_5_seuils": casc_mono[nom],
+            "lecture_reduite": par_col[nom]["lecture_reduite"],
+            "bootstrap_ci_seuil": par_col[nom]["bootstrap_ci_seuil"],
+        } for nom in flux},
+        "aucune_moyenne_entre_flux": True,
+    }
+    out["aiguillage"] = aiguillage(header, mat, control=control)
+    cible_brut = out["rotations_brutes"]["par_controle"].get(control, {})
+    out["qui_mene_qui_suit"] = {
+        "loupe_mono_cascades": _ordre_cascades(casc_mono),
+        "loupe_familles_cascades": _ordre_cascades(casc_fam),
+        "loupe_brute_axe_cible_top_fluxes": cible_brut.get("top_fluxes"),
+        "lecture": ("ordre d'arrivée des seuils centraux évaluables "
+                    "par loupe ; un flux qui mène sous une loupe peut "
+                    "suivre sous une autre, c'est de l'information, "
+                    "pas une contradiction à moyenner"),
+    }
+    out["statut"] = "LECTURE"
+    return out
+
+def route_rotation(argv=None):
+    """Route canonique --rotation, contrat en gouvernance."""
+    ap = argparse.ArgumentParser(
+        description="Rotation unifiée : brutes + familles + mono",
+        allow_abbrev=False)
+    ap.add_argument("--input", required=True)
+    ap.add_argument("--control", required=True)
+    ap.add_argument("--seed", type=int, default=20261227)
+    ap.add_argument("--n-null", type=int, default=39)
+    ap.add_argument("--n-boot", type=int, default=100)
+    ap.add_argument("--families-json")
+    ap.add_argument("--descriptive-bord", action="store_true")
+    ap.add_argument("--output")
+    q = ap.parse_args(argv)
+    header, mat = charger_tableau(q.input)
+    try:
+        out = rotation(
+            header, mat, q.control, seed=q.seed, n_null=q.n_null,
+            n_boot=q.n_boot, descriptive_bord=q.descriptive_bord,
+            declared_families=(json.loads(q.families_json)
+                               if q.families_json else None))
+    except ValueError as exc:
+        ap.error(str(exc))
+    out["source"] = q.input
+    out["provenance"] = ("fichier fourni par l'appelant ; nature des "
+                         "lignes et de l'axe à déclarer par l'appelant")
+    emettre(out, q.output)
+    return 0 if out["qualification"].get("qualifie") else 2
+
+def rotation_autotest():
+    """Autotest logiciel rotation, aucun verdict scientifique."""
+    rng = np.random.default_rng(20261227)
+    n = 300
+    x = np.linspace(0.0, 1.0, n)
+    tot = np.where(x < 0.4, rng.normal(0, 0.3, n),
+                   rng.normal(2.0, 0.3, n))
+    tard = np.where(x < 0.65, rng.normal(0, 0.3, n),
+                    rng.normal(2.0, 0.3, n))
+    header = ["x", "tot", "tard", "m", "m2"]
+    m = tot.copy()
+    mat = np.column_stack([x, tot, tard, m, m ** 2])
+    out = rotation(header, mat, "x", seed=3, n_null=9, n_boot=20)
+    ordre = out["qui_mene_qui_suit"]["loupe_mono_cascades"]
+    tests = {
+        "qualification_dabord": out["qualification"].get("qualifie") is True,
+        "rotations_brutes_toutes_colonnes": sorted(
+            out["rotations_brutes"]["par_controle"]) == sorted(header),
+        "controle_jamais_analyse": all(
+            r["controle_jamais_analyse"]
+            for r in out["rotations_brutes"]["par_controle"].values()),
+        "fdr_presente": all(
+            "q_bh_fdr" in r
+            for r in out["rotations_brutes"]["par_controle"].values()),
+        "familles_un_vote": out["rotations_familles"]["n_familles"]
+        <= out["rotations_familles"]["n_flux"],
+        "cascades_mono_par_flux": sorted(
+            out["cascades_mono"]["par_flux"]) == sorted(header[1:]),
+        "qui_mene_avant_qui_suit": bool(ordre) and ordre[0]["nom"]
+        in ("tot", "m", "m2"),
+        "aiguillage_present": out["aiguillage"]["route"] in (
+            "bruite_scan", "lisse_pics", "ambigu"),
+        "pas_de_verdict": out["verdict_regime"] is None
+        and out["prediction"] == "NON_DEMONTREE",
+    }
+    return {"all_passed": all(tests.values()),
+            "passed": sum(tests.values()), "total": len(tests),
+            "checks": tests, "scope": "clean_rotation_software_only"}
+# Zone d'instabilité et pas d'échantillonnage — 22 fenêtres, plancher calibré, multi-pas, point jamais seul.
+
+ZONE_PAS_PLANCHER_LARGEUR_PTS = 5.0
+
+ZONE_PAS_LARGEUR_MAX_ETROITE_PTS = 15.0
+
+ZONE_PAS_TAILLES_FENETRES = (0.30, 0.50, 0.70, 0.85, 1.00)
+
+ZONE_PAS_ROUTES_SEUILS = ("--axe", "--cascade", "--mono", "--rotation",
+                    "--aiguillage")
+
+ZONE_PAS_ROUTES_PAS = ("--qualification",) + ZONE_PAS_ROUTES_SEUILS
+
+ZONE_PAS_FACTEURS_DEFAUT = (1, 2, 5, 10)
+
+def _zone_pas_fenetres(n):
+    """Grille gelée dev22/dev23 : 22 fenêtres déclarées."""
+    out = []
+    for taille in ZONE_PAS_TAILLES_FENETRES:
+        departs, d = [], 0.0
+        while d + taille <= 1.0 + 1e-9:
+            departs.append(round(d, 10))
+            d += 0.10
+        final = round(1.0 - taille, 10)
+        if all(abs(final - x) > 1e-9 for x in departs):
+            departs.append(final)
+        for dep in departs:
+            debut = int(math.floor(dep * n))
+            tn = n if taille == 1.00 else int(math.floor(taille * n))
+            out.append((taille, dep, debut, min(n, debut + tn)))
+    return out
+
+def _zone_pas_stats_zone(positions, routes, abstentions, ctrl_lo, ctrl_hi):
+    """Zone centrale 80 % + plancher de largeur calibré."""
+    pos = [float(p) for p in positions if p is not None]
+    base = {"n_fenetres": len(routes),
+            "routes": {r: routes.count(r) for r in sorted(set(routes))},
+            "taux_abstention": (sum(1 for a in abstentions if a)
+                                / len(routes) if routes else None),
+            "n_estimations_retenues": len(pos),
+            "positions_pct": pos,
+            "plancher_largeur_pts": ZONE_PAS_PLANCHER_LARGEUR_PTS}
+    if len(pos) < 5:
+        return dict(base, statut="NON_ESTIMABLE", mediane_pct=None,
+                    zone80_brute_pct=None, largeur_brute_pts=None,
+                    zone_rapportee_pct=None,
+                    zone_rapportee_controle=None,
+                    largeur_rapportee_pts=None, iqr_pct=None,
+                    etendue_pct=None, histogramme_bins_10pct=None,
+                    dispersion_multimodale_signalee=False)
+    arr = np.array(pos, dtype=float)
+    q10, q25, med, q75, q90 = np.percentile(arr, [10, 25, 50, 75, 90])
+    lo, hi = float(q10), float(q90)
+    if hi - lo < ZONE_PAS_PLANCHER_LARGEUR_PTS:
+        lo = float(med) - ZONE_PAS_PLANCHER_LARGEUR_PTS / 2.0
+        hi = float(med) + ZONE_PAS_PLANCHER_LARGEUR_PTS / 2.0
+    lo, hi = max(0.0, lo), min(100.0, hi)
+    bins = [0] * 10
+    for p in pos:
+        bins[min(9, max(0, int(p // 10)))] += 1
+    multimodale = any(
+        abs(i - j) * 10 >= 20 and bins[i] >= 0.20 * len(pos)
+        and bins[j] >= 0.20 * len(pos)
+        for i in range(10) for j in range(10))
+    span = float(ctrl_hi - ctrl_lo)
+    return dict(
+        base, statut="ESTIMABLE", mediane_pct=float(med),
+        zone80_brute_pct=[float(q10), float(q90)],
+        largeur_brute_pts=float(q90 - q10),
+        zone_rapportee_pct=[lo, hi],
+        zone_rapportee_controle=[ctrl_lo + lo / 100.0 * span,
+                                 ctrl_lo + hi / 100.0 * span],
+        largeur_rapportee_pts=float(hi - lo),
+        iqr_pct=[float(q25), float(q75)],
+        etendue_pct=[float(arr.min()), float(arr.max())],
+        histogramme_bins_10pct=bins,
+        dispersion_multimodale_signalee=bool(multimodale))
+
+def zone_instabilite(header, mat, control=None, flux=None):
+    """Zone d'instabilité multi-fenêtres, point jamais seul.
+
+    Globale : 22 fenêtres déclarées dev22. Locale conditionnelle :
+    fenêtres où la référence complète est admissible anti-bord
+    (analogue sans vérité de la zone admissible dev22, secondaire,
+    étiquetée). Anti-bord strict sur chaque estimation retenue.
+    """
+    header = list(header)
+    mat = np.asarray(mat, dtype=float)
+    if mat.ndim == 1:
+        mat = mat[:, None]
+    if control is not None:
+        ci = header.index(control)
+        ctrl_brut = mat[:, ci]
+        flux = flux or [h for h in header if h != control]
+        controle_nom = control
+    else:
+        ctrl_brut = np.arange(len(mat), dtype=float)
+        flux = flux or list(header)
+        controle_nom = "index_ligne_declare"
+    order = np.argsort(ctrl_brut, kind="stable")
+    ctrl = ctrl_brut[order]
+    cols = {h: mat[order, header.index(h)] for h in flux}
+    n = len(ctrl)
+    ctrl_lo, ctrl_hi = float(ctrl[0]), float(ctrl[-1])
+    span = ctrl_hi - ctrl_lo
+    entete = [controle_nom] + list(flux)
+
+    def tableau(debut, fin):
+        return np.column_stack(
+            [ctrl[debut:fin]] + [cols[h][debut:fin] for h in flux])
+
+    complet = aiguillage_moteur(entete, tableau(0, n),
+                                    control=controle_nom)
+    ref = complet.get("estimation")
+    ref_source = "estimation_complete"
+    if ref is None:
+        Y = np.column_stack([cols[h] for h in flux])
+        grille = grille_raffinee(ctrl, Y)
+        meilleur = (grille.get("grille_uniforme") or {}).get(
+            "meilleur") or {}
+        ref = meilleur.get("threshold_control")
+        ref_source = "scan_force_descriptif_complet"
+    if ref is None:
+        ref = complet.get("estimation_pics_familles")
+        ref_source = "pics_familles_complet"
+    ref_idx = (int(np.argmin(np.abs(ctrl - ref)))
+               if ref is not None and span > 0 else None)
+    lignes = []
+    for taille, dep, debut, fin in _zone_pas_fenetres(n):
+        n_w = fin - debut
+        res = aiguillage_moteur(entete, tableau(debut, fin),
+                                    control=controle_nom)
+        est = res.get("estimation")
+        retenue, raison_rejet = False, None
+        if est is None or res.get("route") not in ("bruite_scan",
+                                                   "lisse_pics"):
+            raison_rejet = "abstention_ou_route_sans_estimation"
+        elif res.get("route") == "bruite_scan":
+            meilleur = ((res.get("scan") or {}).get("grille_uniforme")
+                        or {}).get("meilleur") or {}
+            split = meilleur.get("split_idx")
+            if split is not None and anti_bord_seuil(
+                    n_w, split)["evaluable"]:
+                retenue = True
+            else:
+                raison_rejet = "anti_bord_strict_non_evaluable"
+        else:
+            lo = ctrl[debut + int(0.15 * n_w)]
+            hi = ctrl[debut + int(0.85 * n_w)]
+            if lo <= est <= hi:
+                retenue = True
+            else:
+                raison_rejet = "anti_bord_pics_15_85"
+        min_groupe = max(15, math.ceil(0.10 * n_w))
+        locale = bool(ref_idx is not None
+                      and debut + min_groupe <= ref_idx
+                      <= fin - min_groupe)
+        lignes.append({
+            "taille_frac": taille, "depart_frac": dep,
+            "debut_idx": debut, "fin_idx": fin, "n_fenetre": n_w,
+            "route": res.get("route"),
+            "abstention": bool(res.get("abstention")),
+            "estimation": est,
+            "position_pct": (100.0 * (est - ctrl_lo) / span
+                             if est is not None and span > 0 else None),
+            "retenue_anti_bord_strict": retenue,
+            "raison_non_retenue": raison_rejet,
+            "fenetre_locale_admissible": locale,
+            "noise_ratio": res.get("noise_ratio")})
+    retenues = [l for l in lignes if l["retenue_anti_bord_strict"]]
+    globale = _zone_pas_stats_zone(
+        [l["position_pct"] for l in retenues],
+        [l["route"] for l in lignes],
+        [l["abstention"] for l in lignes], ctrl_lo, ctrl_hi)
+    locales = [l for l in lignes if l["fenetre_locale_admissible"]]
+    locale = _zone_pas_stats_zone(
+        [l["position_pct"] for l in locales
+         if l["retenue_anti_bord_strict"]],
+        [l["route"] for l in locales],
+        [l["abstention"] for l in locales], ctrl_lo, ctrl_hi)
+    locale["conditionnelle"] = (
+        "fenêtres où la référence complète est admissible "
+        "anti-bord ; secondaire, ne remplace jamais la globale")
+    par_taille = {}
+    for taille in ZONE_PAS_TAILLES_FENETRES:
+        ls = [l for l in lignes if l["taille_frac"] == taille]
+        par_taille[str(taille)] = _zone_pas_stats_zone(
+            [l["position_pct"] for l in ls
+             if l["retenue_anti_bord_strict"]],
+            [l["route"] for l in ls], [l["abstention"] for l in ls],
+            ctrl_lo, ctrl_hi)
+    largeur = globale.get("largeur_rapportee_pts")
+    if globale["statut"] == "NON_ESTIMABLE":
+        etiquette = "NON_ESTIMABLE"
+    elif largeur is not None and largeur > ZONE_PAS_LARGEUR_MAX_ETROITE_PTS:
+        etiquette = "ZONE_LARGE_NON_STABLE"
+    else:
+        etiquette = "ZONE_ETROITE_A_RAPPORTER_AVEC_POINT"
+    return {
+        "statut": globale["statut"], "etiquette": etiquette,
+        "point_rapportable_seul": False,
+        "abstention_rapport_point": etiquette in (
+            "NON_ESTIMABLE", "ZONE_LARGE_NON_STABLE"),
+        "regle_rapport": (
+            "rapporter la zone avec le point, jamais le point seul ; "
+            "si abstention_rapport_point, rapporter la zone seule"),
+        "controle": controle_nom, "flux": list(flux), "n": int(n),
+        "controle_min": ctrl_lo, "controle_max": ctrl_hi,
+        "fenetres_declarees": {
+            "tailles_frac": list(ZONE_PAS_TAILLES_FENETRES),
+            "departs_pas_frac": 0.10, "n_fenetres": len(lignes),
+            "source_grille": "dev22 stabilité scan, reprise telle quelle"},
+        "reference_complete": ref, "reference_source": ref_source,
+        "route_complete": complet.get("route"),
+        "estimation_complete": complet.get("estimation"),
+        "globale": globale, "locale_conditionnelle": locale,
+        "zones_par_taille": par_taille, "fenetres": lignes,
+        "anti_bord_strict": True,
+        "n_retenues_non_evaluables": 0,
+        "verdict_regime": None, "prediction": "NON_DEMONTREE"}
+
+def pas_echantillonnage(ctrl_values, declare=None,
+                           controle_nom=None):
+    """Pas déclaré vs observé : dégradation nommée, jamais deviné."""
+    ctrl = np.sort(np.asarray(ctrl_values, dtype=float))
+    ecarts = np.diff(ctrl)
+    positifs = ecarts[ecarts > 0]
+    observe = None
+    if len(positifs):
+        observe = {
+            "mediane": float(np.median(positifs)),
+            "min": float(positifs.min()), "max": float(positifs.max()),
+            "regulier_max_sur_min_le_1p5": bool(
+                positifs.max() / positifs.min() <= 1.5),
+            "n_ecarts": int(len(ecarts)),
+            "n_ecarts_nuls_ou_negatifs": int(len(ecarts)
+                                             - len(positifs))}
+    base = {"controle": controle_nom, "pas_observe_controle": observe,
+            "declare": declare}
+    if not declare:
+        return dict(base, statut="PAS_NON_DECLARE",
+                    degradation=("pas d'échantillonnage non déclaré : "
+                                 "lecture descriptive au pas observé, "
+                                 "déclarer --pas-valeur/--pas-unite/"
+                                 "--pas-provenance"),
+                    bloquant=False)
+    valeur = float(declare["valeur"])
+    ratio = (valeur / observe["mediane"]
+             if observe and observe["mediane"] > 0 else None)
+    base["ratio_declare_sur_observe_median"] = ratio
+    if ratio is not None and 0.5 <= ratio <= 2.0:
+        return dict(base, statut="DECLARE_COHERENT", degradation=None,
+                    bloquant=False)
+    return dict(base, statut="PAS_INCOHERENT_AVEC_CONTROLE",
+                degradation=("pas déclaré incohérent avec le pas "
+                             "observé médian du contrôle (ratio "
+                             "hors [0,5 ; 2]) : lecture dégradée, "
+                             "vérifier unité/axe"),
+                bloquant=False)
+
+def lecture_multi_pas(header, mat, control=None,
+                         facteurs=ZONE_PAS_FACTEURS_DEFAUT, base=None):
+    """Route/estimation selon sous-échantillonnage déclaré."""
+    header = list(header)
+    mat = np.asarray(mat, dtype=float)
+    if mat.ndim == 1:
+        mat = mat[:, None]
+    if control is not None:
+        ctrl = mat[:, header.index(control)]
+        controle_nom = control
+    else:
+        ctrl = np.arange(len(mat), dtype=float)
+        controle_nom = "index_ligne_declare"
+    order = np.argsort(ctrl, kind="stable")
+    mat_t, ctrl_t = mat[order], ctrl[order]
+    ecarts = np.diff(ctrl_t)
+    positifs = ecarts[ecarts > 0]
+    pas_obs = float(np.median(positifs)) if len(positifs) else None
+    span = float(ctrl_t[-1] - ctrl_t[0]) if len(ctrl_t) else 0.0
+    lectures = []
+    for facteur in facteurs:
+        facteur = int(facteur)
+        sous = mat_t[::facteur]
+        entree = {"facteur": facteur, "n": int(len(sous)),
+                  "pas_effectif_observe": (facteur * pas_obs
+                                           if pas_obs else None)}
+        if facteur == 1 and base is not None:
+            res = base
+        elif len(sous) < 30:
+            lectures.append(dict(
+                entree, statut="NON_QUALIFIE_SUPPORT", route=None,
+                estimation=None, position_pct=None,
+                raison="n < 30 après sous-échantillonnage, "
+                       "jamais compté comme stable"))
+            continue
+        else:
+            if control is not None:
+                res = aiguillage_moteur(header, sous,
+                                            control=control)
+            else:
+                res = aiguillage_moteur(
+                    [controle_nom] + header,
+                    np.column_stack([np.arange(len(mat_t),
+                                               dtype=float)[::facteur],
+                                     sous]),
+                    control=controle_nom)
+        est = res.get("estimation")
+        lectures.append(dict(
+            entree, statut=res.get("statut"), route=res.get("route"),
+            estimation=est,
+            position_pct=(100.0 * (est - ctrl_t[0]) / span
+                          if est is not None and span > 0 else None),
+            noise_ratio=res.get("noise_ratio"),
+            abstention=res.get("abstention")))
+    qualifiees = [l for l in lectures if l["route"] is not None
+                  and l["statut"] != "NON_QUALIFIE_SUPPORT"]
+    base_route = next((l["route"] for l in lectures
+                       if l["facteur"] == 1), None)
+    autres = [l for l in qualifiees if l["facteur"] > 1]
+    if any(l["route"] != base_route for l in autres):
+        stabilite = "SENSIBLE_AU_PAS"
+    elif autres:
+        stabilite = "STABLE_AU_PAS"
+    else:
+        stabilite = "INDETERMINE"
+    positions = [l["position_pct"] for l in qualifiees
+                 if l["position_pct"] is not None]
+    return {
+        "facteurs_declares": [int(f) for f in facteurs],
+        "controle": controle_nom,
+        "pas_observe_median": pas_obs,
+        "lectures": lectures, "route_facteur_1": base_route,
+        "stabilite_route": stabilite,
+        "etiquette": ("ROUTE_SENSIBLE_AU_PAS : la route dépend du "
+                      "pas d'échantillonnage, rapporter le pas avec "
+                      "la route" if stabilite == "SENSIBLE_AU_PAS"
+                      else None),
+        "ecart_max_estimation_pts": (
+            float(max(positions) - min(positions))
+            if len(positions) >= 2 else None),
+        "verdict_regime": None, "prediction": "NON_DEMONTREE"}
+
+def aiguillage(header, mat, control=None,
+                  sous_echantillonnages=ZONE_PAS_FACTEURS_DEFAUT,
+                  pas_declare=None):
+    """Aiguillage d'origine + zone + multi-pas + pas déclaré."""
+    out = aiguillage_moteur(header, mat, control=control)
+    header = list(header)
+    mat = np.asarray(mat, dtype=float)
+    if mat.ndim == 1:
+        mat = mat[:, None]
+    if control is not None:
+        ctrl = mat[:, header.index(control)]
+        controle_nom = control
+    else:
+        ctrl = np.arange(len(mat), dtype=float)
+        controle_nom = "index_ligne_declare"
+    out["pas_echantillonnage"] = pas_echantillonnage(
+        ctrl, pas_declare, controle_nom)
+    if out.get("statut") == "NON_QUALIFIE":
+        out["zone_instabilite"] = {
+            "statut": "NON_ESTIMABLE", "etiquette": "NON_ESTIMABLE",
+            "raison": "qualification", "point_rapportable_seul": False,
+            "abstention_rapport_point": True,
+            "verdict_regime": None, "prediction": "NON_DEMONTREE"}
+        out["lecture_multi_pas"] = {
+            "facteurs_declares": [int(f) for f in sous_echantillonnages],
+            "stabilite_route": "INDETERMINE",
+            "raison": "qualification", "lectures": [],
+            "verdict_regime": None, "prediction": "NON_DEMONTREE"}
+        return out
+    out["zone_instabilite"] = zone_instabilite(
+        header, mat, control=control)
+    out["lecture_multi_pas"] = lecture_multi_pas(
+        header, mat, control=control,
+        facteurs=sous_echantillonnages, base=out)
+    return out
+
+def _zone_pas_extraire_args(argv):
+    """Retire les arguments zone/pas avant la route d'origine."""
+    noms = ("--pas-valeur", "--pas-unite", "--pas-provenance",
+            "--sous-echantillonnages", "--output", "--input",
+            "--control", "--column")
+    valeurs, reste, i = {}, [], 0
+    while i < len(argv):
+        a = argv[i]
+        nom, eq, val = a.partition("=")
+        if nom in noms and nom.startswith("--pas") or\
+                nom == "--sous-echantillonnages":
+            if not eq:
+                if i + 1 >= len(argv):
+                    return None, None, "valeur manquante pour %s" % nom
+                val = argv[i + 1]
+                i += 1
+            valeurs[nom] = val
+        else:
+            reste.append(a)
+            if nom in noms:
+                if eq:
+                    valeurs[nom] = val
+                elif i + 1 < len(argv):
+                    valeurs[nom] = argv[i + 1]
+        i += 1
+    return valeurs, reste, None
+
+def _zone_pas_declare(valeurs):
+    """(déclaré ou None, erreur ou None)."""
+    presents = [k for k in ("--pas-valeur", "--pas-unite",
+                            "--pas-provenance") if k in valeurs]
+    if not presents:
+        return None, None
+    if len(presents) != 3:
+        return None, ("pas incomplet : --pas-valeur, --pas-unite et "
+                      "--pas-provenance sont requis ensemble")
+    try:
+        valeur = float(valeurs["--pas-valeur"])
+    except ValueError:
+        return None, "--pas-valeur illisible"
+    if not math.isfinite(valeur) or valeur <= 0:
+        return None, "--pas-valeur doit être fini et > 0"
+    if not valeurs["--pas-unite"].strip() or\
+            not valeurs["--pas-provenance"].strip():
+        return None, "--pas-unite et --pas-provenance non vides requis"
+    return {"valeur": valeur, "unite": valeurs["--pas-unite"],
+            "provenance": valeurs["--pas-provenance"]}, None
+
+def _zone_pas_facteurs(valeurs):
+    """Facteurs multi-pas déclarés ou refus."""
+    brut = valeurs.get("--sous-echantillonnages")
+    if brut is None:
+        return ZONE_PAS_FACTEURS_DEFAUT, None
+    try:
+        facteurs = tuple(sorted({int(x) for x in brut.split(",")
+                                 if x.strip()}))
+    except ValueError:
+        return None, "--sous-echantillonnages : entiers séparés par ,"
+    if not facteurs or facteurs[0] < 1 or 1 not in facteurs:
+        return None, ("--sous-echantillonnages : facteurs entiers "
+                      ">= 1 incluant 1")
+    return facteurs, None
+
+def _zone_pas_envelopper_route(route, fn):
+    """Zone, pas et multi-pas autour d'une route seuil."""
+    def wrapped(argv=None):
+        argv = list(argv or [])
+        if "-h" in argv or "--help" in argv:
+            _, reste, _ = _zone_pas_extraire_args(argv)
+            return int(fn(reste) or 0)
+        valeurs, reste, erreur = _zone_pas_extraire_args(argv)
+        output = None
+        # --output reste dans reste pour la route ; on le relit ici.
+        for j, a in enumerate(reste):
+            if a == "--output" and j + 1 < len(reste):
+                output = reste[j + 1]
+            elif a.startswith("--output="):
+                output = a.split("=", 1)[1]
+        declare, erreur_pas = (None, erreur) if erreur else\
+            _zone_pas_declare(valeurs)
+        facteurs, erreur_fac = _zone_pas_facteurs(valeurs)
+        erreur = erreur_pas or erreur_fac
+        if erreur:
+            emettre({"statut": "REFUS", "raison": erreur,
+                       "route": route, "version": VERSION,
+                       "schema_id": SCHEMA_ID,
+                       "verdict_regime": None,
+                       "prediction": "NON_DEMONTREE"}, output)
+            return 2
+        # Déléguer sans --output, capturer le JSON, injecter, réémettre.
+        transmis, j = [], 0
+        while j < len(reste):
+            if reste[j] == "--output":
+                j += 2
+                continue
+            if reste[j].startswith("--output="):
+                j += 1
+                continue
+            transmis.append(reste[j])
+            j += 1
+        import contextlib, io
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = fn(transmis)
+        texte = buf.getvalue()
+        try:
+            out = json.loads(texte)
+        except Exception:
+            if texte:
+                sys.stdout.write(texte)
+            return int(rc or 0)
+        if not isinstance(out, dict):
+            sys.stdout.write(texte)
+            return int(rc or 0)
+        path = valeurs.get("--input")
+        if path:
+            try:
+                header, mat = charger_tableau(path)
+                header = list(header)
+                mat = np.asarray(mat, dtype=float)
+                control = valeurs.get("--control")
+                column = valeurs.get("--column")
+                if route == "--qualification":
+                    controle_pas = (header[0]
+                                    if header and header[0] != column
+                                    else None)
+                else:
+                    controle_pas = control
+                ctrl = (mat[:, header.index(controle_pas)]
+                        if controle_pas in header
+                        else np.arange(len(mat), dtype=float))
+                pas = pas_echantillonnage(
+                    ctrl, declare,
+                    controle_pas or "index_ligne_declare")
+                out["pas_echantillonnage"] = pas
+                for cle in ("qualification", "qualification_gouvernance"):
+                    if isinstance(out.get(cle), dict):
+                        out[cle] = dict(out[cle],
+                                        pas_echantillonnage=pas)
+                if route == "--qualification" and\
+                        pas["statut"] != "DECLARE_COHERENT":
+                    av = list(out.get("avertissements") or [])
+                    av.append(pas["statut"].lower())
+                    out["avertissements"] = av
+                if route in ZONE_PAS_ROUTES_SEUILS:
+                    qualifie = (out.get("qualification") or {}).get(
+                        "qualifie")
+                    if route == "--aiguillage":
+                        if facteurs != ZONE_PAS_FACTEURS_DEFAUT and\
+                                out.get("statut") != "NON_QUALIFIE":
+                            out["lecture_multi_pas"] =\
+                                lecture_multi_pas(
+                                    header, mat, control=control,
+                                    facteurs=facteurs, base=out)
+                    elif qualifie is False or\
+                            out.get("statut") == "NON_QUALIFIE":
+                        out["zone_instabilite"] = {
+                            "statut": "NON_ESTIMABLE",
+                            "etiquette": "NON_ESTIMABLE",
+                            "raison": "qualification",
+                            "point_rapportable_seul": False,
+                            "abstention_rapport_point": True,
+                            "verdict_regime": None,
+                            "prediction": "NON_DEMONTREE"}
+                    else:
+                        flux = ([column] if column and route in
+                                ("--mono", "--cascade") else None)
+                        out["zone_instabilite"] = zone_instabilite(
+                            header, mat, control=control, flux=flux)
+            except Exception as exc:
+                out["zone_pas_erreur"] = "%s: %s" % (
+                    type(exc).__name__, exc)
+        emettre(out, output)
+        return int(rc or 0)
+    return wrapped
+
+def zone_pas_autotest():
+    """Autotest logiciel zone pas, aucun verdict scientifique."""
+    rng = np.random.default_rng(20261228)
+    n = 400
+    x = np.arange(n, dtype=float)
+    y = 1.0 / (1.0 + np.exp(-(x - 200.0) / 20.0))\
+        + rng.normal(0, 0.005, n)
+    out = aiguillage(["x", "y"], np.column_stack([x, y]),
+                        control="x",
+                        pas_declare={"valeur": 1.0, "unite": "pas",
+                                     "provenance": "autotest"})
+    zone = out["zone_instabilite"]
+    multi = out["lecture_multi_pas"]
+    pas_absent = pas_echantillonnage(x, None, "x")
+    tests = {
+        "zone_presente_point_jamais_seul":
+            zone["point_rapportable_seul"] is False
+            and zone["globale"]["n_fenetres"] == 22,
+        "plancher_applique":
+            zone["locale_conditionnelle"]["largeur_rapportee_pts"]
+            is None or zone["locale_conditionnelle"][
+                "largeur_rapportee_pts"] >= ZONE_PAS_PLANCHER_LARGEUR_PTS - 1e-9,
+        "anti_bord_retenues": zone["n_retenues_non_evaluables"] == 0,
+        "pas_declare_coherent":
+            out["pas_echantillonnage"]["statut"] == "DECLARE_COHERENT",
+        "pas_non_declare_degrade":
+            pas_absent["statut"] == "PAS_NON_DECLARE"
+            and pas_absent["bloquant"] is False,
+        "multi_pas_facteurs": multi["facteurs_declares"] == [1, 2, 5, 10]
+        and multi["stabilite_route"] in (
+            "STABLE_AU_PAS", "SENSIBLE_AU_PAS", "INDETERMINE"),
+        "jamais_regime": out["verdict_regime"] is None
+        and out["prediction"] == "NON_DEMONTREE",
+    }
+    return {"all_passed": all(tests.values()),
+            "passed": sum(tests.values()), "total": len(tests),
+            "checks": tests, "scope": "zone_pas_software_only"}
+# Gouvernance des contrats — contrats exhaustifs, parse exact,
+# qualification avant mesure, provenance des calibrations.
+CALIBRATIONS_PROVENANCE = {'seuil_bruit_aiguillage': {'valeur': 0.04206727548990689, 'provenance': 'dev20, calibration A TFIM/sigmoide/Ising/sigmoide AR, 2026-12-27', 'domaine_validite': 'systemes dev20 ; pas universel, recalibrer hors domaine'}, 'anti_bord': {'valeur': 'groupe >= max(15, ceil(0,10 n)), rang (2,98)', 'provenance': 'choix gele 2026-12-27, non calibre population', 'domaine_validite': 'garde descriptive, pas un seuil physique'}, 'cassure_lag1': {'valeur': 0.2, 'provenance': 'dev7 cassure deux etages', 'domaine_validite': 'residus de cassure, pas universel'}, 'traits_rang': {'valeur': 'C2 Higuchi, C4 lag1, C6 SampleEn orientes', 'provenance': 'dev15 transfert, choix sur transfert mesure', 'domaine_validite': 'domaines dev15 ; rang, pas alarme'}, 'garde_m': {'valeur': 'balayage m + rang C7 exiges avant alerte seuil 4', 'provenance': 'dev8/dev9 artefact reconstruction', 'domaine_validite': 'estimateurs delay-embedding'}}
+ARGS_GOUVERNANCE = {"--order": ("str", "undeclared"),
+                    "--exchangeability": ("str", "undeclared")}
+_NOMS_INDEX = ("step", "index", "t", "time", "temps")
+
+# Contrat exhaustif par route canonique : arguments exacts
+# (aucune abréviation), défauts effectifs, types de nuls
+# internes, ordre, échangeabilité, schéma. Les arguments
+# --order/--exchangeability sont acceptés par toutes les
+# routes lisant un tableau.
+CONTRATS_ROUTES = {
+ '--aiguillage': {"schema": ('tlog-clean-aiguillage-v2', {'aiguillage': 'bruite scan / lisse pics familles / abstention'}), "args": {'--input': ('str', None), '--control': ('str', None), '--output': ('str', None), '--pas-valeur': ('float', None), '--pas-unite': ('str', None), '--pas-provenance': ('str', None), '--sous-echantillonnages': ('str', '1,2,5,10')}, "flags": (),
+        "requis": ('--input',), "colonne": 'controle_optionnel_lignes_declarees', "ordre": 'axe_controle_ou_lignes',
+        "nuls": 'aucun'},
+ '--ancres': {"schema": ('tlog-clean-ancres-v1', CLASSES_C1_C8), "args": {'--input': ('str', None), '--column': ('str', None), '--n-null': ('int', 0), '--seed': ('int', 0), '--order': ('str', 'undeclared'), '--exchangeability': ('str', 'undeclared'), '--output': ('str', None)}, "flags": (),
+        "requis": ('--input',), "colonne": 'requise_si_ambigue', "ordre": 'temporel_degrade_si_undeclared',
+        "nuls": 'ancres_c1_c8'},
+ '--axe': {"schema": ('tlog-clean-axe-v2', {'LIEN': 'permutation axe', 'CASSURE': 'spline+permutation residus', 'REGIME': 'non etabli'}), "args": {'--input': ('str', None), '--control': ('str', None), '--seed': ('int', 20261227), '--output': ('str', None), '--families-json': ('str', None), '--pas-valeur': ('float', None), '--pas-unite': ('str', None), '--pas-provenance': ('str', None)}, "flags": ('--no-lien', '--rotations-familles'),
+        "requis": ('--input', '--control'), "colonne": 'controle_requis', "ordre": 'axe_controle',
+        "nuls": 'axe_interne'},
+ '--cascade': {"schema": ('tlog-clean-cascade-v2', CLASSES_C1_C8), "args": {'--input': ('str', None), '--control': ('str', None), '--column': ('str', None), '--seed': ('int', 0), '--n-boot': ('int', 200), '--n-null': ('int', 5), '--horizons': ('str', '1,3,6,12'), '--telemetry': ('str', None), '--workers': ('int', None), '--families-json': ('str', None), '--output': ('str', None), '--pas-valeur': ('float', None), '--pas-unite': ('str', None), '--pas-provenance': ('str', None)}, "flags": ('--descriptive-bord',),
+        "requis": ('--input',), "colonne": 'controle_ou_colonne_requis_si_ambigue', "ordre": 'axe_controle_ou_lignes',
+        "nuls": 'cascade'},
+ '--cassure': {"schema": ('tlog-clean-cassure-v1', {'LIEN': 'permutation axe', 'CASSURE': 'deux etages spline/IAAFT', 'REGIME': 'non etabli'}), "args": {'--input': ('str', None), '--control': ('str', None), '--seed': ('int', 20261227), '--output': ('str', None)}, "flags": ('--no-lien',),
+        "requis": ('--input', '--control'), "colonne": 'controle_requis', "ordre": 'axe_controle',
+        "nuls": 'cassure_interne'},
+ '--hybride': {"schema": ('tlog-clean-hybride-v1', {'hybride': 'supervise explicite, non certifie, jamais diagnostic'}), "args": {'--input': ('str', None), '--label': ('str', None), '--group': ('str', None), '--center': ('str', None), '--l2': ('float', 1.0), '--folds': ('int', 5), '--seed': ('int', 0), '--calibration': ('str', 'platt'), '--target-recall': ('float', 0.98), '--cost-fn': ('float', 20.0), '--output': ('str', None)}, "flags": ('--enable-hybride', '--descriptive-bord'),
+        "requis": ('--input', '--label'), "colonne": 'label_requis', "ordre": 'transversal',
+        "nuls": 'hybride'},
+ '--mono': {"schema": ('tlog-clean-mono-v2', CLASSES_C1_C8), "args": {'--input': ('str', None), '--column': ('str', None), '--control': ('str', None), '--seed': ('int', 0), '--n-boot': ('int', 200), '--n-null': ('int', 0), '--output': ('str', None), '--pas-valeur': ('float', None), '--pas-unite': ('str', None), '--pas-provenance': ('str', None)}, "flags": ('--all-columns', '--descriptive-bord'),
+        "requis": ('--input',), "colonne": 'requise_si_ambigue', "ordre": 'axe_controle_ou_lignes',
+        "nuls": 'mono'},
+ '--protocole': {"schema": ('tlog-clean-protocole-v1', {'protocole': 'evenement defini avant lecture'}), "args": {'--output': ('str', None)}, "flags": (),
+        "requis": (), "colonne": 'sans_tableau', "ordre": 'sans_objet',
+        "nuls": 'aucun'},
+ '--qualification': {"schema": ('tlog-clean-qualification-v2', {'qualification': 'avant mesure, un verdict + raisons'}), "args": {'--input': ('str', None), '--column': ('str', None), '--order': ('str', 'undeclared'), '--dt': ('float', None), '--clock-provenance': ('str', None), '--cutoff': ('int', None), '--theiler-samples': ('int', None), '--n-null': ('int', 0), '--seed': ('int', 0), '--alpha': ('float', 0.05), '--exchangeability': ('str', 'undeclared'), '--output': ('str', None), '--pas-valeur': ('float', None), '--pas-unite': ('str', None), '--pas-provenance': ('str', None)}, "flags": (),
+        "requis": ('--input',), "colonne": 'requise_si_ambigue', "ordre": 'declare_par_appelant',
+        "nuls": 'qualification'},
+ '--rang': {"schema": ('tlog-clean-rang-v1', CLASSES_C1_C8), "args": {'--input': ('str', None), '--column': ('str', None), '--reference-input': ('str', None), '--reference-column': ('str', None), '--window': ('int', 240), '--step': ('int', None), '--seed': ('int', 0), '--n-null': ('int', 0), '--n-null-rang': ('int', 10), '--output': ('str', None)}, "flags": ('--descriptive-bord',),
+        "requis": ('--input',), "colonne": 'requise_si_ambigue', "ordre": 'temporel_degrade_si_undeclared',
+        "nuls": 'rang'},
+ '--rotation': {"schema": ('tlog-clean-rotation-v2', CLASSES_C1_C8), "args": {'--input': ('str', None), '--control': ('str', None), '--seed': ('int', 20261227), '--n-null': ('int', 39), '--n-boot': ('int', 100), '--families-json': ('str', None), '--output': ('str', None), '--pas-valeur': ('float', None), '--pas-unite': ('str', None), '--pas-provenance': ('str', None)}, "flags": ('--descriptive-bord',),
+        "requis": ('--input', '--control'), "colonne": 'controle_requis', "ordre": 'axe_controle',
+        "nuls": 'rotation'},
+ '--verify': {"schema": ('tlog-clean-verify-v1', {'verify': 'sceau propre + routes canoniques + théorie'}), "args": {'--output': ('str', None)}, "flags": (),
+        "requis": (), "colonne": 'sans_tableau', "ordre": 'sans_objet',
+        "nuls": 'aucun'},
+}
+
+
+def sha256_fichier():
+    """SHA-256 des octets de ce fichier."""
+    return hashlib.sha256(
+        pathlib.Path(__file__).read_bytes()).hexdigest()
+
+
+def injecter_gouvernance(out, route, contrat_effectif=None):
+    """Version, schéma, SHA et provenance sur chaque sortie route."""
+    if not isinstance(out, dict):
+        return out
+    schema, classes = CONTRATS_ROUTES[route]["schema"]
+    out = dict(out)
+    out["version_moteur"] = out.get("version")
+    out["version"] = VERSION
+    out["version_monolithe"] = VERSION
+    out["monolithe_sha256"] = sha256_fichier()
+    out["schema_id"] = schema
+    out["schema_classes"] = classes
+    out["calibrations_provenance"] = CALIBRATIONS_PROVENANCE
+    if contrat_effectif is not None:
+        out["contrat_route_effectif"] = contrat_effectif
+    return out
+
+
+def parser_contrat(route, argv):
+    """Parse exact, aucune abréviation.
+
+    Retourne (valeurs, flags, argv_transmis, erreur). Les arguments
+    de gouvernance sont retirés avant les routes qui ne les
+    connaissent pas ; --order undeclared est injecté aux routes
+    qui le connaissent sans déclaration de l'appelant.
+    """
+    contrat = CONTRATS_ROUTES[route]
+    specs = dict(contrat["args"])
+    natifs = set(specs)
+    if "--input" in specs:
+        for k, v in ARGS_GOUVERNANCE.items():
+            specs.setdefault(k, v)
+    flags_connus = set(contrat["flags"])
+    valeurs = {k: v[1] for k, v in specs.items()}
+    flags = set()
+    transmis = []
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a in ("-h", "--help"):
+            return valeurs, flags, list(argv), None
+        if not a.startswith("--"):
+            return valeurs, flags, transmis, \
+                "argument positionnel refuse : %r" % (a,)
+        nom, eq, val = a.partition("=")
+        if nom in flags_connus:
+            if eq:
+                return valeurs, flags, transmis, \
+                    "interrupteur sans valeur : %s" % nom
+            flags.add(nom)
+            transmis.append(a)
+            i += 1
+            continue
+        if nom not in specs:
+            return valeurs, flags, transmis, (
+                "argument inconnu ou abreviation refusee : %s "
+                "(allow_abbrev=False ; arguments exacts du contrat "
+                "seulement)" % nom)
+        if not eq:
+            if i + 1 >= len(argv):
+                return valeurs, flags, transmis, \
+                    "valeur manquante pour %s" % nom
+            val = argv[i + 1]
+            i += 1
+        typ = specs[nom][0]
+        try:
+            valeurs[nom] = int(val) if typ == "int" else \
+                float(val) if typ == "float" else val
+        except ValueError:
+            return valeurs, flags, transmis, \
+                "valeur %s illisible pour %s" % (typ, nom)
+        if nom in natifs:
+            transmis.extend([nom, val])
+        i += 1
+    for requis in contrat["requis"]:
+        if valeurs.get(requis) is None:
+            return valeurs, flags, transmis, \
+                "argument requis absent : %s" % requis
+    if valeurs.get("--order") not in (None, "undeclared",
+                                      "ordered_time", "unordered"):
+        return valeurs, flags, transmis, \
+            "--order doit valoir undeclared, ordered_time ou unordered"
+    if valeurs.get("--exchangeability") not in (None, "undeclared",
+                                                "iid"):
+        return valeurs, flags, transmis, \
+            "--exchangeability doit valoir undeclared ou iid"
+    if "--order" in natifs and "--order" not in argv and \
+            not any(a.startswith("--order=") for a in argv):
+        transmis.extend(["--order", "undeclared"])
+    return valeurs, flags, transmis, None
+
+
+def nuls_effectifs(route, valeurs, flags):
+    """(n_max_par_type, types) réellement utilisés, défauts inclus."""
+    mode = CONTRATS_ROUTES[route]["nuls"]
+    if mode == "aucun":
+        return 0, []
+    if mode == "cassure_interne":
+        kinds = ["iaaft", "permutation_blocs"]
+        n = 99
+        if "--no-lien" not in flags:
+            kinds.append("permutation_lien")
+            n = 200
+        return n, kinds
+    if mode == "axe_interne":
+        kinds = ["permutation_residus"]
+        n = 199
+        if "--no-lien" not in flags:
+            kinds.append("permutation_lien")
+            n = 200
+        if "--rotations-familles" in flags:
+            kinds.append("permutation_rotations")
+            n = 200
+        return n, kinds
+    if mode == "rotation":
+        n = int(valeurs["--n-null"])
+        return n, (["permutation_rotations_brutes",
+                    "permutation_rotations_familles"] if n > 0 else [])
+    if mode == "qualification":
+        n = int(valeurs["--n-null"])
+        return n, (["permutation"] if n > 0 else [])
+    if mode in ("ancres_c1_c8", "cascade", "mono"):
+        n = int(valeurs["--n-null"])
+        return n, (list(C7_NULLS) + list(C8_NULLS) if n > 0 else [])
+    if mode == "hybride":
+        return 0, ["bootstrap", "validation_croisee_melangee"]
+    if mode == "rang":
+        kinds, n = [], 0
+        if int(valeurs["--n-null-rang"]) > 0:
+            kinds += ["permutation", "iaaft"]
+            n = max(n, int(valeurs["--n-null-rang"]))
+        if int(valeurs["--n-null"]) > 0:
+            kinds += list(C7_NULLS) + list(C8_NULLS)
+            n = max(n, int(valeurs["--n-null"]))
+        return n, sorted(set(kinds))
+    raise AssertionError("mode de nuls sans contrat : %s" % mode)
+
+
+def colonne_effective(route, valeurs, flags, header):
+    """Colonne effective ou refus d'ambiguïté.
+
+    Jamais le contrôle mesuré en silence : sans --column et
+    plusieurs colonnes, refus, sauf première colonne index nommée
+    (step/index/t/time/temps) avec une seule série.
+    """
+    mode = CONTRATS_ROUTES[route]["colonne"]
+    if mode in ("sans_tableau", "label_requis",
+                "controle_optionnel_lignes_declarees"):
+        return valeurs.get("--label") or valeurs.get("--control"), None
+    if mode == "controle_requis":
+        if valeurs["--control"] not in header:
+            return None, "controle inconnu : %r" % (valeurs["--control"],)
+        return valeurs["--control"], None
+    if mode == "controle_ou_colonne_requis_si_ambigue":
+        if valeurs.get("--control") and valeurs.get("--column") and \
+                valeurs["--control"] == valeurs["--column"]:
+            return None, "colonne et controle identiques refuses"
+        if valeurs.get("--control"):
+            if valeurs["--control"] not in header:
+                return None, "controle inconnu : %r" % valeurs["--control"]
+            return valeurs["--control"], None
+        if valeurs.get("--column"):
+            if valeurs["--column"] not in header:
+                return None, "colonne inconnue : %r" % valeurs["--column"]
+            return valeurs["--column"], None
+        if len(header) == 1:
+            return header[0], None
+        return None, ("colonne ambigue : declarer --control ou "
+                      "--column, aucun defaut devine")
+    # requise_si_ambigue
+    if valeurs.get("--column"):
+        if valeurs["--column"] not in header:
+            return None, "colonne inconnue : %r" % valeurs["--column"]
+        if valeurs.get("--control") == valeurs["--column"]:
+            return None, "colonne et controle identiques refuses"
+        return valeurs["--column"], None
+    if len(header) == 1:
+        return header[0], None
+    if header[0] in _NOMS_INDEX and len(header) == 2:
+        return header[1], None
+    return None, ("colonne ambigue : --column requis, la premiere "
+                  "colonne (souvent l'axe/controle) n'est jamais "
+                  "mesuree en silence")
+
+
+def refus_contrat(route, raison, output, effectif=None):
+    """Refus nommé, code 2, aucune mesure."""
+    out = {"statut": "NON_QUALIFIE", "qualifie": False,
+           "raison": raison, "route": route, "verdict_regime": None,
+           "prediction": "NON_DEMONTREE"}
+    emettre(injecter_gouvernance(out, route, effectif), output)
+    return 2
+
+
+def envelopper_contrat(route, fn):
+    """Qualification avant mesure, contrat effectif, gouvernance."""
+    def wrapped(argv=None):
+        argv = list(argv or [])
+        valeurs, flags, transmis, erreur = parser_contrat(route, argv)
+        output = valeurs.get("--output")
+        if erreur:
+            # Abréviations : refus sur stdout, aucun fichier produit
+            # sans gouvernance.
+            return refus_contrat(route, erreur, None)
+        if "-h" in argv or "--help" in argv:
+            return int(fn(argv) or 0)
+        n_null, kinds = nuls_effectifs(route, valeurs, flags)
+        effectif = {
+            "route": route,
+            "schema_id": CONTRATS_ROUTES[route]["schema"][0],
+            "arguments_effectifs": {k: v for k, v in valeurs.items()},
+            "flags": sorted(flags),
+            "n_null_effectif_max_par_type": n_null,
+            "types_nuls_effectifs": kinds,
+            "ordre_declare": valeurs.get("--order", "undeclared"),
+            "echangeabilite_declaree":
+                valeurs.get("--exchangeability", "undeclared"),
+            "allow_abbrev": False,
+        }
+        path = valeurs.get("--input")
+        qualif = None
+        if path:
+            try:
+                header, mat = charger_tableau(path)
+            except Exception as exc:
+                return refus_contrat(
+                    route, "%s: %s" % (type(exc).__name__, exc),
+                    output, effectif)
+            colonne, erreur_col = colonne_effective(
+                route, valeurs, flags, list(header))
+            if erreur_col:
+                return refus_contrat(route, erreur_col, output, effectif)
+            effectif["colonne_effective"] = colonne
+            # Colonne résolue injectée si la route la connaît et
+            # qu'elle n'était pas déclarée (index + une série, ou
+            # contrôle lu comme colonne effective).
+            if "--column" in CONTRATS_ROUTES[route]["args"] and \
+                    not valeurs.get("--column") and colonne:
+                transmis.extend(["--column", colonne])
+                valeurs["--column"] = colonne
+            permute = any("permut" in k for k in kinds)
+            if permute and valeurs.get("--exchangeability") != "iid":
+                return refus_contrat(route, (
+                    "nul permutation effectif (%s, n=%d) sans "
+                    "echangeabilite IID declaree : declarer "
+                    "--exchangeability iid si les lignes sont "
+                    "echangeables, ou desactiver les tirages "
+                    "(--n-null 0 / alias du contrat / --nulls sans "
+                    "permutation)" % (", ".join(kinds), n_null)),
+                    output, effectif)
+            try:
+                qualif = qualification(
+                    header, mat, column=colonne,
+                    order=valeurs.get("--order") or "undeclared",
+                    n_null=min(int(n_null), 199),
+                    seed=int(valeurs.get("--seed") or 0),
+                    exchangeability=valeurs.get("--exchangeability")
+                    or "undeclared",
+                    null_kinds=kinds if kinds else [])
+            except Exception as exc:
+                return refus_contrat(
+                    route, "%s: %s" % (type(exc).__name__, exc),
+                    output, effectif)
+            if not qualif.get("qualifie"):
+                out = {"statut": "NON_QUALIFIE", "qualifie": False,
+                       "qualification": qualif, "route": route,
+                       "verdict_regime": None,
+                       "prediction": "NON_DEMONTREE"}
+                emettre(injecter_gouvernance(out, route, effectif),
+                        output)
+                return 2
+        import contextlib, io
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                rc = fn(transmis)
+        except SystemExit as exc:
+            # argparse interne (abréviations déjà filtrées en amont) :
+            # code conservé, sortie d'erreur nommée.
+            texte = buf.getvalue()
+            if texte:
+                sys.stdout.write(texte)
+            return int(exc.code or 0) if isinstance(exc.code, int) else 2
+        texte = buf.getvalue()
+        out = None
+        if output:
+            try:
+                out = json.loads(pathlib.Path(output).read_text(
+                    encoding="utf-8"))
+            except Exception:
+                out = None
+        elif texte.strip():
+            try:
+                out = json.loads(texte)
+            except Exception:
+                out = None
+        if isinstance(out, dict):
+            if qualif is not None and "qualification" not in out:
+                out["qualification_gouvernance"] = qualif
+            if effectif["ordre_declare"] == "undeclared" and \
+                    CONTRATS_ROUTES[route]["ordre"].startswith(
+                        "temporel"):
+                out["ordre_non_declare"] = (
+                    "degradation explicite : ordre undeclared, les "
+                    "lectures temporelles (lag-1, tau, confinement, "
+                    "rang causal) sont descriptives sans declaration "
+                    "--order ordered_time")
+            out = injecter_gouvernance(out, route, effectif)
+            emettre(out, output)
+            q = out.get("qualification") or {}
+            if q.get("qualifie") is False or \
+                    out.get("statut") == "NON_QUALIFIE":
+                return 2
+            return int(rc or 0)
+        if texte:
+            sys.stdout.write(texte)
+        return int(rc or 0)
+    return wrapped
+
+
+def _parse_sortie(argv):
+    """--output exact seulement, aucune abréviation."""
+    output, i = None, 0
+    while i < len(argv):
+        a = argv[i]
+        if a == "--output" and i + 1 < len(argv):
+            output = argv[i + 1]
+            i += 2
+        elif a.startswith("--output="):
+            output = a.split("=", 1)[1]
+            i += 1
+        else:
+            return None, "argument inconnu ou abreviation refusee : %s" % a
+    return output, None
+
+
+def proteger_chemins(parser, inputs, outputs):
+    """Refuse collisions between inputs, outputs and this source (incl. hardlinks).
+
+    Declared output paths may overwrite an unrelated ordinary output file;
+    aliases to inputs/other outputs, directories and symbolic output links
+    are refused. This is a path safety guard, not concurrency isolation.
+    """
+
+    def fail(message):
+        if parser is None:
+            raise ValueError(message)
+        parser.error(message)
+
+    try:
+        src = [pathlib.Path(v) for v in inputs if v is not None]
+        src.append(pathlib.Path(__file__))
+        dst = [pathlib.Path(v) for v in outputs if v is not None]
+
+        def alias(a, b):
+            return a.resolve() == b.resolve() or (
+                a.exists() and b.exists() and os.path.samefile(a, b)
+            )
+
+        for i, v in enumerate(dst):
+            if v.is_symlink() or (v.exists() and not v.is_file()):
+                fail("Sortie symbolique ou non-fichier refusée : " + str(v))
+            if any(alias(v, q) for q in src + dst[:i]):
+                fail(
+                    "Entrées et sorties distinctes requises (liens physiques inclus) : "
+                    + str(v)
+                )
+    except (OSError, RuntimeError, ValueError) as e:
+        fail("Impossible de qualifier les chemins : " + str(e))
+
+
+def emettre(o, output=None):
+    """Émet JSON propre, stdout ou fichier protégé."""
+    if output is not None:
+        proteger_chemins(
+            argparse.ArgumentParser(add_help=False), [], [output]
+        )
+    if isinstance(o, (bytes, bytearray)):
+        if output:
+            pathlib.Path(output).write_bytes(o)
+        else:
+            sys.stdout.buffer.write(o)
+    else:
+        t = (
+            json.dumps(
+                nettoyer_json(o), ensure_ascii=False, indent=2, allow_nan=False
+            )
+            + "\n"
+        )
+        if output:
+            pathlib.Path(output).write_text(t, encoding="utf-8")
+        else:
+            print(t, end="")
+# Routes canoniques et gouvernance de sortie.
+# Routes canoniques par métier. Une porte par tâche, aucun alias :
+# les noms anciens sont documentés comme correspondance d'archive,
+# ils ne sont pas des commandes de ce fichier.
+ROUTES_PAR_METIER = {
+    "lecture": {
+        "--qualification": "qualification unique avant mesure, "
+                           "pas d'échantillonnage déclaré",
+        "--ancres": "classes C1-C8, champs et rangs, théorie embarquée",
+        "--rang": "score de rang 0-100 par classe, jamais alarme",
+    },
+    "seuils": {
+        "--axe": "trois verdicts lien/cassure/régime le long d'un axe, "
+                 "zone d'instabilité multi-fenêtres, jamais point seul",
+        "--rotation": "rotations brutes + familles + cascades mono, "
+                      "zone d'instabilité multi-fenêtres, "
+                      "jamais point seul",
+        "--cascade": "cascade 5 seuils, bootstrap, walk-forward, CSD, "
+                     "zone d'instabilité multi-fenêtres, "
+                     "jamais point seul",
+        "--mono": "une colonne à la fois, cascade individuelle, "
+                  "zone d'instabilité multi-fenêtres, jamais point seul",
+        "--cassure": "cassure deux étages contre tendance lisse",
+        "--aiguillage": "bruité scan / lisse pics familles / "
+                        "abstention, zone multi-fenêtres, "
+                        "lecture multi-pas",
+    },
+    "nulls": {
+        "--ancres": "C7 nulls simples, C8 IAAFT seul si --n-null > 0",
+        "--rang": "rang contre référence, C7/C8 par classe",
+    },
+    "hybride_explicite": {
+        "--hybride": "supervisé seulement avec --enable-hybride, "
+                     "non certifié, jamais diagnostic",
+    },
+    "gouvernance": {
+        "--protocole": "gabarit événement défini avant lecture",
+        "--verify": "sceau propre, routes canoniques, théorie",
+        "--capabilities": "carte des routes par métier",
+        "--selftest": "autotests logiciels seulement",
+        "--theory": "théorie C1-C8 embarquée verbatim",
+        "--doctor": "environnement et version",
+    },
+}
+ROUTES_CANONIQUES = sorted(
+    {r for groupe in ROUTES_PAR_METIER.values() for r in groupe})
+# Correspondance documentée vers l'archive, pas des commandes ici.
+CORRESPONDANCE_ARCHIVE = {
+    "--private-qualification": "--qualification",
+    "--private-ancres-c1c8": "--ancres",
+    "--private-rang": "--rang",
+    "--private-next": "--axe",
+    "--private-v62": "--cascade",
+    "--private-mono-feature": "--mono",
+    "--private-cassure-v4": "--cassure",
+    "--private-aiguillage": "--aiguillage",
+    "--private-hybride": "--hybride",
+    "--private-protocole-evenement": "--protocole",
+    "--private-verify": "--verify",
+}
+COMMANDES_EXCLUES_ARCHIVE = [
+    "--private-ancres (legacy C1-C5)", "--private-ancres-c1c7",
+    "--private-ancres-calibrees", "--private-c5 (dans --ancres)",
+    "--private-cassure-v3", "--private-f3-scores",
+    "--private-garde-m (dans --mono/--ancres)", "--verify-legacy",
+    "--f3", "--blackbox", "--loupe", "--multiaxis",
+    "--periodic-exploratory", "--s55-axis", "--s55-spectrum",
+    "--s57-multiflux", "--qualified-battery", "--qualified-growth",
+    "--prospective", "--mode voie1/voie2/nuage/axe natif",
+]
+
+FONCTIONS_ROUTES = {
+    "--qualification": route_qualification,
+    "--ancres": route_ancres,
+    "--rang": route_rang,
+    "--axe": route_axe,
+    "--rotation": route_rotation,
+    "--cascade": route_cascade,
+    "--mono": route_mono,
+    "--cassure": route_cassure,
+    "--aiguillage": route_aiguillage,
+    "--hybride": route_hybride,
+    "--protocole": route_protocole,
+}
+# Contrat d'abord, zone/pas ensuite : qualification avant mesure,
+# puis zone d'instabilité et pas déclaré sur les routes concernées.
+ROUTES = {}
+for _route, _fn in FONCTIONS_ROUTES.items():
+    _enveloppee = envelopper_contrat(_route, _fn)
+    if _route in ZONE_PAS_ROUTES_PAS:
+        _enveloppee = _zone_pas_envelopper_route(_route, _enveloppee)
+    ROUTES[_route] = _enveloppee
+
+AUTOTESTS = {
+    "rotation": rotation_autotest,
+    "qualification": qualification_autotest,
+    "ancres_c1_c8": ancres_c1_c8_autotest,
+    "rang": rang_autotest,
+    "axe": axe_autotest,
+    "cascade": cascade_autotest,
+    "mono": mono_autotest,
+    "cassure": cassure_autotest,
+    "aiguillage": aiguillage_autotest,
+    "hybride": hybride_autotest,
+    "anti_bord": anti_bord_autotest,
+    "garde_m": garde_m_autotest,
+    "zone_pas": zone_pas_autotest,
+}
+
+
+def verifier():
+    """Sceau, routes canoniques, contrats, théorie embarquée."""
+    import re
+    here = pathlib.Path(__file__).read_bytes()
+    m = re.search(rb"(?m)^SCEAU_SHA256 = '([0-9a-f]{64})'$", here)
+    seal_ok = False
+    if m:
+        a, b = m.span(1)
+        got = hashlib.sha256(here[:a] + b"0" * 64 + here[b:]).hexdigest()
+        seal_ok = got == m.group(1).decode() == SCEAU_SHA256
+    routes_ok = sorted(ROUTES) == sorted(FONCTIONS_ROUTES)
+    contrats_ok = sorted(CONTRATS_ROUTES) == sorted(
+        list(FONCTIONS_ROUTES) + ["--verify"])
+    theorie_ok = hashlib.sha256(
+        THEORIE_C1_C8.encode("utf-8")).hexdigest() == THEORIE_C1_C8_SHA256
+    zone_ok = all(r in ROUTES for r in ZONE_PAS_ROUTES_PAS)
+    ok = bool(seal_ok and routes_ok and contrats_ok and theorie_ok
+              and zone_ok)
+    return {
+        "version": VERSION, "schema_id": SCHEMA_ID,
+        "monolithe_sha256": hashlib.sha256(here).hexdigest(),
+        "seal_verified": seal_ok,
+        "routes_canoniques": sorted(ROUTES),
+        "aucune_commande_dormante": routes_ok,
+        "contrats_exhaustifs": contrats_ok,
+        "theorie_c1_c8_verifiee": theorie_ok,
+        "theorie_sha256": THEORIE_C1_C8_SHA256,
+        "modules_presents": list(MODULES_PRESENTS),
+        "archive_intacte_nommee": (
+            "TLog_Private_Next_Monolith.py, version "
+            "3.13.0-private-gouvernance-section37, SHA-256 "
+            "a17b6068c162633587f92816f8f61c42cdc0a1a8ca2f563d466aa4e6e5"
+            "b02b2f"),
+        "verdict": "PROPRE_VERIFIE" if ok else "NON_VERIFIE",
+        "scope": "intégrité des octets et registre des routes, "
+                 "pas authenticité ni science",
+        "verdict_regime": None, "prediction": "NON_DEMONTREE",
+        "zone_pas_present": zone_ok,
+    }
+
+
+def capacites():
+    """Carte des routes, contrats, calibrations, zone et pas."""
+    return {
+        "version": VERSION, "schema_id": SCHEMA_ID,
+        "monolithe_sha256": sha256_fichier(),
+        "routes_par_metier": ROUTES_PAR_METIER,
+        "routes_canoniques": ROUTES_CANONIQUES,
+        "contrats_routes": {
+            r: {"schema_id": c["schema"][0],
+                "schema_classes": c["schema"][1],
+                "ordre": c["ordre"], "nuls": c["nuls"],
+                "arguments": sorted(c["args"]),
+                "flags": list(c["flags"])}
+            for r, c in sorted(CONTRATS_ROUTES.items())},
+        "allow_abbrev": False, "ordre_defaut": "undeclared",
+        "correspondance_archive_documentee_pas_commandes":
+            CORRESPONDANCE_ARCHIVE,
+        "commandes_exclues_nommes_dans_archive":
+            COMMANDES_EXCLUES_ARCHIVE,
+        "hybride": "option explicite --enable-hybride seulement, "
+                   "non certifié, jamais diagnostic",
+        "classes": CLASSES_C1_C8,
+        "theorie_sha256": THEORIE_C1_C8_SHA256,
+        "calibrations_provenance": CALIBRATIONS_PROVENANCE,
+        "verdict_regime": None, "prediction": "NON_DEMONTREE",
+        "note": ("aucune commande dormante ; référence 4, T_log et "
+                 "prédiction non démontrés"),
+        "zone_instabilite_et_pas": {
+            "routes_zone": list(ZONE_PAS_ROUTES_SEUILS),
+            "routes_pas": list(ZONE_PAS_ROUTES_PAS),
+            "fenetres_declarees": {
+                "tailles_frac": list(ZONE_PAS_TAILLES_FENETRES),
+                "departs_pas_frac": 0.10, "n_fenetres": 22},
+            "plancher_largeur_pts": ZONE_PAS_PLANCHER_LARGEUR_PTS,
+            "plancher_provenance": (
+                "calibration synthétique dev23, graines distinctes de "
+                "la validation, couverture S2 locale 19/20, S1 20/20 ; "
+                "checkpoints/dev23_zone_pas/calibration_plancher.json"),
+            "etiquette_zone_large_pts":
+                ZONE_PAS_LARGEUR_MAX_ETROITE_PTS,
+            "point_rapportable_seul": False,
+            "facteurs_multi_pas_defaut": list(ZONE_PAS_FACTEURS_DEFAUT),
+            "pas_non_declare": "dégradation nommée PAS_NON_DECLARE, "
+                               "non bloquant",
+            "protocole_sha256": (
+                "934169d9f1632794c59b8b8a3056ec48a39b43172f7c741c897a"
+                "2466f0cca5da"),
+            "note": ("analyse seulement ; référence 4, T_log, régime, "
+                     "prédiction non démontrés")},
+    }
+
+
+def autotests():
+    """Autotests logiciels seulement, aucun verdict scientifique."""
+    tests = {}
+    for nom, fn in AUTOTESTS.items():
+        try:
+            res = fn()
+            tests[nom] = bool(res.get("all_passed")) \
+                if isinstance(res, dict) else bool(res)
+        except Exception as exc:
+            tests[nom] = False
+            tests[nom + "_erreur"] = "%s: %s" % (type(exc).__name__, exc)
+    ver = verifier()
+    tests["verify_propre"] = ver["verdict"] == "PROPRE_VERIFIE"
+    tests["aucune_commande_dormante"] = \
+        sorted(ROUTES) == sorted(FONCTIONS_ROUTES)
+    ok = all(v for v in tests.values() if isinstance(v, bool))
+    return {"version": VERSION, "schema_id": SCHEMA_ID,
+            "all_passed": ok,
+            "passed": sum(1 for v in tests.values() if v is True),
+            "total": sum(1 for v in tests.values()
+                         if isinstance(v, bool)),
+            "checks": tests,
+            "scope": "software contracts only; no scientific "
+                     "model acceptance"}
+
+
+def main(argv=None):
+    """Dispatch : routes canoniques seulement, rien d'autre."""
+    args = list(sys.argv[1:] if argv is None else argv)
+    if not args or args in (["-h"], ["--help"]):
+        print("TLog Universel Propre %s\nRoutes canoniques :\n%s"
+              % (VERSION, "\n".join(
+                  "  %s : %s" % (r, d)
+                  for groupe in ROUTES_PAR_METIER.values()
+                  for r, d in groupe.items())))
+        return 0
+    route = args[0]
+    if route in ROUTES:
+        return int(ROUTES[route](args[1:]) or 0)
+    if route in ("--verify", "--capabilities", "--selftest",
+                 "--theory", "--doctor"):
+        output, erreur = _parse_sortie(args[1:])
+        if erreur:
+            emettre({"statut": "REFUS", "raison": erreur,
+                     "version": VERSION}, None)
+            return 2
+        if route == "--verify":
+            out = verifier()
+            emettre(out, output)
+            return 0 if out["verdict"] == "PROPRE_VERIFIE" else 2
+        if route == "--capabilities":
+            emettre(capacites(), output)
+            return 0
+        if route == "--selftest":
+            out = autotests()
+            emettre(out, output)
+            return 0 if out["all_passed"] else 1
+        if route == "--theory":
+            emettre({"version": VERSION, "schema_id": SCHEMA_ID,
+                     "theorie_sha256": THEORIE_C1_C8_SHA256,
+                     "theorie_c1_c8": THEORIE_C1_C8}, output)
+            return 0
+        import platform
+        emettre({"version": VERSION, "schema_id": SCHEMA_ID,
+                 "python": platform.python_version(),
+                 "numpy": np.__version__,
+                 "routes_canoniques": ROUTES_CANONIQUES,
+                 "monolithe_sha256": sha256_fichier()}, output)
+        return 0
+    emettre({
+        "statut": "REFUS", "raison": "commande inconnue ou dormante "
+        "exclue : %s" % route,
+        "routes_canoniques": ROUTES_CANONIQUES,
+        "archive": "anciennes routes dans "
+                   "TLog_Private_Next_Monolith.py intact",
+        "version": VERSION, "schema_id": SCHEMA_ID,
+        "verdict_regime": None, "prediction": "NON_DEMONTREE"}, None)
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
